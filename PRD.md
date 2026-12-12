@@ -4,7 +4,7 @@
 
 Bin's first release should replace XLD for ripping the user's CDs. A disc goes in, and an album folder comes out that can be moved into the music library as it is: named and organized the way the library already is, tagged, with a cover, a cue sheet and a log that says how far the rip was proven. It is the fourth app in a family with [Blit](https://github.com/banastas/Blit), [Rune](https://github.com/banastas/Rune) and [Cue](https://github.com/floor1point2/Cue), and the companion to Cue, which plays what Bin rips.
 
-> **Status:** Draft 1, 2026-12-11. No code. The name is Bin (decided 2026-12-11): from BIN/CUE, the classic disc-image pair, so Bin and Cue are a matched set. Redbook was the runner-up. This document defines product requirements and proposed acceptance tests, not an implemented or validated ripper. Following Blit, Rune and Cue, it is the living PRD: measurements and decisions get written back into it, with dates, as they happen. Anything marked *proposed* is a draft position that the user has not yet confirmed.
+> **Status:** Draft 2, 2026-12-11. Proof of concept under way: V1 and V2 were run on 2026-12-11. XLD's core builds as `BinKit`, and `bin rip` ripped the first test disc with every track matching AccurateRip; the comparison with a stock XLD rip (V2's "done when") is still to do, because XLD isn't installed on this Mac. The name is Bin (decided 2026-12-11): from BIN/CUE, the classic disc-image pair, so Bin and Cue are a matched set. Redbook was the runner-up. This document defines product requirements and proposed acceptance tests, not an implemented or validated ripper. Following Blit, Rune and Cue, it is the living PRD: measurements and decisions get written back into it, with dates, as they happen. Anything marked *proposed* is a draft position that the user has not yet confirmed.
 
 ---
 
@@ -79,10 +79,12 @@ Read from the Mac on 2026-12-11:
 | Cache | 768 KB |
 | macOS support level | Unsupported (generic drive support) |
 
+Read through XLD's drive backend (`bin drive`) on 2026-12-11, the mechanism inside reports itself as **HL-DT-ST `DVDRW  GX50N`, firmware RR06**. "Apple SuperDrive 2.03" is what macOS shows for the enclosure. XLD logs the mechanism's name, and DR1 has to decide which pair of names it locks on. XLD's cache measurement on the same day found a cache of 18 sectors (41 KB), not the 768 KB above, and found that seeking backwards does not flush it. XLD's verdict: "small enough for cdparanoia III 10.2 engine, but backseeking doesn't seem to work for flushing cache. Please be careful with this drive." It took 287 seconds.
+
 - **DR1 · Drive lock.** At launch and whenever a disc appears, Bin reads the drive's vendor, product and firmware strings. If they are not the calibrated drive, Bin shows what it found and does not rip. No override in the interface: a wrong read offset produces rips that look fine and are not.
 - **DR2 · Calibration is built in.** Read offset, cache handling, use of C2 error pointers, read speed and retry count are constants in one place in the source, each with the date and measurement that set it. There are no ripping preferences.
-- **DR3 · Read offset.** To be measured, not assumed. The drive reports itself only as "Apple SuperDrive", and XLD's bundled offset list has no entry under that name. The mechanisms Apple commonly used in this enclosure (the GX30N, GX40N and GX50N) are all listed at +6, which is the expected answer. It is confirmed by ripping discs that are in AccurateRip and finding the offset at which they match (validation V3).
-- **DR4 · Cache.** 768 KB is under the 2,750 KB below which XLD's cdparanoia mode defeats the cache without extra work. Confirmed by XLD's own cache measurement (V4).
+- **DR3 · Read offset.** To be measured, not assumed. The drive reports itself only as "Apple SuperDrive", and XLD's bundled offset list has no entry under that name. The mechanisms Apple commonly used in this enclosure (the GX30N, GX40N and GX50N) are all listed at +6, which is the expected answer. It is confirmed by ripping discs that are in AccurateRip and finding the offset at which they match (validation V3). *2026-12-11:* XLD's offset list does have the mechanism's own name, `DVDRW  GX50N`, at +6, so stock XLD's automatic offset would pick +6 for this drive. The first test disc, ripped at +6, matched AccurateRip on all 12 tracks (v2 checksums, confidence 3 of 3), and XLD listed no alternate offset. That is one disc; V3 needs three.
+- **DR4 · Cache.** 768 KB is under the 2,750 KB below which XLD's cdparanoia mode defeats the cache without extra work. Confirmed by XLD's own cache measurement (V4). *2026-12-11:* that measurement found 18 sectors (41 KB) and that seeking backwards does not flush the cache (see the table above). Whether that warning matters for cdparanoia on this drive is part of V4.
 - **DR5 · C2 error pointers.** Used only if testing shows this unit reports them reliably (V4). Otherwise off, as in the user's earlier XLD rips.
 - **DR6 · Replacing the drive.** A different drive, or new firmware, means re-running calibration and changing the constants. Bin says so in plain words when DR1 fails.
 
@@ -99,9 +101,10 @@ Bin reuses the ripping core of [X Lossless Decoder](https://tmkk.undo.jp/xld/ind
 | Secure ripper engine | `XLDSecureRipperEngine.m` | As is |
 | Ripper (offset, retries, test mode, cache analysis) | `XLDCDDARipper.m` | As is |
 | AccurateRip lookup and checking | `XLDAccurateRipDB.m`, `XLDAccurateRipChecker.m` | Logic kept, its window removed |
+| Per-track CRCs and AccurateRip checksums | `XLDTrackValidator.m` | As is (found to be needed in V1) |
 | Rip result and log | `XLDCDDAResult.m` | Kept; log wording adapted (OUT8) |
-| Cue sheet reading and writing | `XLDCueParser.m`, `XLDTrack.m`, `XLDDiscLayout.m` | As needed |
-| FLAC output | `XLDFlacOutputTask.m` | Replaced by a direct libFLAC call from Swift, or kept; decided in V1 |
+| Cue sheet reading and writing | `XLDCueParser.m`, `XLDTrack.m`, `XLDDiscLayout.m` | `XLDTrack.m` built. `XLDCueParser.m` and `XLDDiscLayout.m` vendored but not built (V1). The rip's cue sheet is written by `XLDTrackListUtil` in `XLDCustomClasses.m` |
+| FLAC output | `XLDFlacOutputTask.m` | Kept as is, as its own target (decided in V1, 2026-12-11) |
 | MusicBrainz lookup | `XLDMusicBrainzRelease.m` | Rewritten in Swift against the current API (*proposed*) |
 
 About 5,000 lines of C and Objective-C. Not kept: the 5,151-line main controller and its 149 interface files, every other decoder and encoder, the player, the burner, profiles, CDDB, Amazon and Discogs lookups.
@@ -113,6 +116,15 @@ About 5,000 lines of C and Objective-C. Not kept: the 5,151-line main controller
 - **CR1.** It is changed only as far as needed to compile on arm64 with a current compiler and to detach it from XLD's interface. The project targeted the 10.4 SDK and GCC 4.0 and uses manual memory management, so it is compiled without ARC, as it was written.
 - **CR2.** Every change is a separate commit that says why. The untouched r663 files are committed first, so the difference from upstream is always one `git diff` away.
 - **CR3.** No change to the read, re-read, jitter or AccurateRip logic unless a measured fault on this drive requires it, and then it is written up here.
+
+**Changes made to the vendored files** (V1, 2026-12-11). The untouched r663 files are in commit `1a6854b` under `BinKit/Sources/XLDCore` and `BinKit/Sources/XLDFlacOutput`. Besides the files listed above, it holds what they need in order to build: `XLDTrackValidator`, `XLDCDDARippingSession.m`, `XLDGainAnalyzer`, `gain_analysis`, `ebur128`, `XLDCustomClasses`, `XLDLogChecker.h`, `XLDOutput.h`, `XLDOutputTask.h`, `XLD_Prefix.pch` and `XLDFlacOutput_Prefix.pch`. Since then:
+
+1. `XLDAccurateRipChecker.m`: two `#import` lines removed, for `XLDecoderCenter.h` and `XLDController.h`. Nothing declared in either was used, and both belong to XLD's application (`7ff2bf2`).
+2. `XLDAccurateRipChecker.m`: the one line in `-init` that loaded `ARChecker.xib`, its progress window, is removed. The window's outlets stay nil, so the calls that drive it do nothing (`4b88d36`).
+
+That is all: no other vendored line is changed, and nothing in the read, re-read, jitter, cache or AccurateRip code (CR3). The rest of what was needed to compile is in the build settings, not the files (`0cc70be`). The core is compiled without ARC, with XLD's prefix header forced in, since SwiftPM has no prefix headers. `cachetest.c` is excluded because `XLDCDDARipper.m` includes it, as in XLD. The FLAC encoder is its own target with its own prefix header, as XLD built it as a plug-in. Its `XLDFormat` typedef can't share a target with the core's. `XLDCueParser` and `XLDDiscLayout` are vendored but not compiled: they need XLD's decoder plug-ins, and ripping never calls them. One symbol from XLD's `main.m`, `XLDDarkModeSupportEnabled`, is defined in Bin's bridge. libFLAC links from Homebrew for now (T7).
+
+**Bin's own code around the core** (V2, 2026-12-11): `BinXLD`, a small Objective-C bridge compiled like the core, does what `XLDController` and `XLDConverterTask` did around it, in the same order. It exists because XLD's headers expose C structs of retained objects and public instance variables, which Swift can't use. The `bin` tool in Swift holds the rip sequence.
 
 **Licensing.** cdparanoia is LGPL 2.1. XLD's own files carry mixed notices and need a file-by-file review. The source notes that third-party access to AccurateRip is regulated. None of this blocks a private personal tool. All of it has to be settled before Bin is ever distributed or its repository made public.
 
@@ -257,15 +269,15 @@ Bin sends the disc's table of contents to MusicBrainz and AccurateRip to identif
 
 As Blit and Cue (T3): spikes first, each with a "done when" line, results written back here with dates. The audio CD in the drive on 2026-12-11 (12 tracks, 33:43) is the first test disc.
 
-| | Spike | Done when |
-|---|---|---|
-| **V1** | **The core builds.** Compile the kept XLD files and libFLAC for arm64 as a `BinKit` target. | It links with no changes to ripping logic (CR3), and the list of changes that were needed is written here. |
-| **V2** | **A headless rip.** `bin rip` reads one disc to FLAC from the command line. | Decoded audio matches stock XLD's rip of the same disc on the same drive, track for track, by CRC. |
-| **V3** | **Read offset.** Rip at least three discs that are in AccurateRip. | All three match AccurateRip at one offset, and that offset is recorded in DR3. |
-| **V4** | **Cache and C2.** Run XLD's cache measurement; rip a scratched disc with C2 on and off. | DR4 and DR5 state what was measured and what was chosen. |
-| **V5** | **Read speed.** Rip the same discs at the speeds the drive accepts. | The speed with the fewest re-reads and a sensible rip time is recorded in DR2. |
-| **V6** | **A bad disc.** Rip a disc known to be damaged. | Bin reports SUSPECT on the tracks XLD also flags, finishes the disc, and nothing hangs. |
-| **V7** | **Metadata.** Look up ten of the user's discs by disc ID. | The count found, the count needing a choice between releases, and the count with a cover are written here. |
+| | Spike | Done when | Result |
+|---|---|---|---|
+| **V1** | **The core builds.** Compile the kept XLD files and libFLAC for arm64 as a `BinKit` target. | It links with no changes to ripping logic (CR3), and the list of changes that were needed is written here. | **Done, 2026-12-11.** `swift build` succeeds in `BinKit/` (Xcode 27.2, Swift 6.4.2, arm64). It took two changes to one vendored file, neither in ripping logic; both are listed under [The ripping core](#the-ripping-core). libFLAC is Homebrew's for now. |
+| **V2** | **A headless rip.** `bin rip` reads one disc to FLAC from the command line. | Decoded audio matches stock XLD's rip of the same disc on the same drive, track for track, by CRC. | **Ripped, 2026-12-11; XLD comparison not done.** `bin rip --offset 6` ripped the first test disc (AccurateRip disc ID `000efdf1-008e06b1-9707e70c`) in cdparanoia mode with 20 retries, to FLAC at level 8 with verification on, in 17 minutes. All 12 tracks were "Accurately ripped (v2, confidence 3/3)", with no read, jitter, drift or skip errors and no inconsistent sectors. Every file's decoded audio has the same CRC32 as XLD's CRC of the audio read, and `flac -t` passes. Per-track CRC32: 49A55E2C, 2422AD4C, 62F5500C, 1D06DB43, 45C51C85, 21F0636E, 9AC886AF, 0181F572, 2E1624A5, 9379CFE5, 4BA8C944, EBB5F3BB. Not measured: stock XLD isn't installed on this Mac, so there's no XLD rip of this disc to compare against. Matching AccurateRip shows the audio agrees with other rippers' results, but the comparison with XLD that this row asks for is still open. `bin drive` ran too (see [The drive](#the-drive)). |
+| **V3** | **Read offset.** Rip at least three discs that are in AccurateRip. | All three match AccurateRip at one offset, and that offset is recorded in DR3. | One of three: the first test disc matched at +6 (2026-12-11). |
+| **V4** | **Cache and C2.** Run XLD's cache measurement; rip a scratched disc with C2 on and off. | DR4 and DR5 state what was measured and what was chosen. | Cache measured on 2026-12-11 (DR4); C2 not yet tested. |
+| **V5** | **Read speed.** Rip the same discs at the speeds the drive accepts. | The speed with the fewest re-reads and a sensible rip time is recorded in DR2. | |
+| **V6** | **A bad disc.** Rip a disc known to be damaged. | Bin reports SUSPECT on the tracks XLD also flags, finishes the disc, and nothing hangs. | |
+| **V7** | **Metadata.** Look up ten of the user's discs by disc ID. | The count found, the count needing a choice between releases, and the count with a cover are written here. | |
 
 ## Release acceptance
 
