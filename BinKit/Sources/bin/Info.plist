@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Embedded in the bin tool (__TEXT,__info_plist). XLD's log header and its
+  FLAC ENCODER tag read CFBundleShortVersionString and CFBundleVersion from
+  the main bundle: they name the XLD core version and revision, and Bin.
+  AccurateRip serves its database over plain HTTP only.
+-->
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>floor1point2.Bin.cli</string>
+	<key>CFBundleName</key>
+	<string>bin</string>
+	<key>CFBundleShortVersionString</key>
+	<string>20250302</string>
+	<key>CFBundleVersion</key>
+	<string>r663 core, in Bin 0.0.1</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>accuraterip.com</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

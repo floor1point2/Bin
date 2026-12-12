@@ -1,0 +1,134 @@
+//
+//  BinXLD.h
+//  Bin's bridge to the vendored XLD r663 ripping core.
+//
+//  Not XLD code. XLD's own headers need its prefix header (XLD_Prefix.pch)
+//  and expose C structs of retained Objective-C objects and @public ivars,
+//  which Swift cannot use. This header uses Foundation types only. The
+//  implementation (Bin/BinXLD.m) does what XLDController.m and
+//  XLDConverterTask.m did around the core, in the same order; the rip
+//  sequence itself (which tracks, what length, when to fetch AccurateRip,
+//  when to write the log) is decided by the caller in Swift.
+//
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// XLD source revision the core was taken from.
+extern NSString * const BinXLDCoreRevision;
+
+/// One track of the disc's table of contents, after pregap detection.
+/// Frame counts are in samples (588 per sector), as XLD counts them.
+@interface BinXLDTrack : NSObject
+@property (nonatomic, readonly) int number;
+@property (nonatomic, readonly) int64_t index;      // first sample of INDEX 01
+@property (nonatomic, readonly) int64_t gap;        // pregap before INDEX 01, in samples
+@property (nonatomic, readonly) int64_t frames;     // INDEX 01 to the next track's pregap
+@property (nonatomic, readonly) BOOL isAudio;
+@property (nonatomic, readonly) BOOL preEmphasis;
+@property (nonatomic, readonly, copy, nullable) NSString *isrc;
+@end
+
+/// Per-track results as XLD's cddaRipResult and XLDTrackValidator hold them.
+@interface BinXLDTrackResult : NSObject
+@property (nonatomic, readonly) uint32_t crc32;
+@property (nonatomic, readonly) uint32_t crc32SkipZero;
+@property (nonatomic, readonly) uint32_t crc32Test;
+@property (nonatomic, readonly) uint32_t accurateRipV1;
+@property (nonatomic, readonly) uint32_t accurateRipV2;
+@property (nonatomic, readonly) int accurateRipStatus;   // XLDARStatus
+@property (nonatomic, readonly, copy) NSString *accurateRipStatusName;
+@property (nonatomic, readonly) int accurateRipV1Confidence;
+@property (nonatomic, readonly) int accurateRipV2Confidence;
+@property (nonatomic, readonly) int accurateRipTotalSubmissions;
+@property (nonatomic, readonly) int readErrors;
+@property (nonatomic, readonly) int skipped;
+@property (nonatomic, readonly) int edgeJitter;
+@property (nonatomic, readonly) int atomJitter;
+@property (nonatomic, readonly) int drift;
+@property (nonatomic, readonly) int droppedBytes;
+@property (nonatomic, readonly) int duplicatedBytes;
+@property (nonatomic, readonly) int inconsistency;
+@end
+
+/// Result of XLD's drive cache measurement (XLDCDDARipper +analyzeCacheForDrive:).
+@interface BinXLDCacheAnalysis : NSObject
+@property (nonatomic, readonly) int returnCode;
+@property (nonatomic, readonly) BOOL hasCache;
+@property (nonatomic, readonly) int cacheSectors;
+@property (nonatomic, readonly) int backseekFlushCapable;   // -1 unknown, 0 no, 1 yes
+/// XLD's own wording for the result, as its "drive cache analysis logfile".
+@property (nonatomic, readonly, copy) NSString *summary;
+@end
+
+@interface BinXLDDisc : NSObject
+
+/// Runs XLD's cache measurement on the drive. Takes minutes; needs a disc.
++ (BinXLDCacheAnalysis *)analyzeCacheForDevice:(NSString *)device;
+
+/// Opens the drive through an XLD ripping session (xld_cdda_open) and reads
+/// the TOC, vendor, product, revision and media type. The disc must be
+/// unmounted first.
+- (nullable instancetype)initWithDevice:(NSString *)device error:(NSError **)error;
+
+@property (nonatomic, readonly, copy) NSString *device;
+@property (nonatomic, readonly, copy) NSString *vendor;
+@property (nonatomic, readonly, copy) NSString *product;
+@property (nonatomic, readonly, copy) NSString *revision;
+@property (nonatomic, readonly, copy) NSString *mediaType;
+/// "VENDOR PRODUCT (revision REV)", as XLD writes it in the log.
+@property (nonatomic, readonly, copy) NSString *driveString;
+/// Sample after the last sector of the disc: 588 * (last sector + 1).
+@property (nonatomic, readonly) int64_t totalFrames;
+@property (nonatomic, readonly, copy, nullable) NSString *mcn;
+
+/// Builds the track list as XLD's -readPreGapOfDisc: does. With
+/// readSubchannel, reads ISRCs, the MCN and each track's pregap from the
+/// subchannel and moves the pregap from the track it belongs to onto the
+/// previous track's length.
+- (NSArray<BinXLDTrack *> *)readTracksWithSubchannel:(BOOL)readSubchannel;
+
+/// Fetches the AccurateRip database for this disc (XLDAccurateRipDB), running
+/// the current run loop until it answers or the timeout passes. Returns the
+/// XLDAccurateRipDBState: 0 network error, 1 pending, 2 found, 3 not found.
+- (int)loadAccurateRipFromURL:(NSURL *)url timeout:(NSTimeInterval)timeout;
+
+/// Sets up the XLD ripping session and XLDCDDAResult for this disc, as
+/// XLDController -beginDecode: does. Call after readTracksWithSubchannel:.
+/// cdparanoia mode (kRipperModeParanoia), no C2.
+- (void)prepareRipWithOffset:(int)offset
+                  retryCount:(int)retryCount
+          checkInconsistency:(BOOL)checkInconsistency
+               trustARResult:(BOOL)trustARResult
+              logFileName:(nullable NSString *)logFileName
+                       title:(NSString *)title
+                      artist:(NSString *)artist;
+
+/// Reads one track and writes it as FLAC through XLD's XLDFlacOutputTask,
+/// following XLDConverterTask -convert for a CD source. index and length
+/// are in samples. With testMode the audio is read and checksummed but not
+/// written (XLD's "test before copy").
+- (BOOL)ripTrack:(int)track
+           index:(int64_t)index
+          length:(int64_t)length
+          toFile:(nullable NSString *)path
+       testMode:(BOOL)testMode
+compressionLevel:(int)compressionLevel
+  verifyEncoding:(BOOL)verifyEncoding
+        progress:(nullable void (^)(double fraction))progress
+           error:(NSError **)error;
+
+- (BinXLDTrackResult *)resultForTrack:(int)track;
+
+/// XLD's log for the rip (XLDCDDAResult -logStr).
+- (NSString *)logString;
+/// Writes the log beside the tracks (XLDCDDAResult -saveLog).
+- (void)saveLog;
+
+/// Closes the drive (xld_cdda_close) and ends the session.
+- (void)close;
+
+@end
+
+NS_ASSUME_NONNULL_END
