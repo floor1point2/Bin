@@ -17,7 +17,8 @@
 #   INSTALL=1 scripts/release.sh        # …then replace /Applications/Bin.app (quit Bin first)
 #   SKIP_NOTARIZE=1 scripts/release.sh  # sign and export only
 #   PUBLISH=1 NOTES="What changed" scripts/release.sh
-#                                       # …then sign the zip with the family key, put it in site/downloads/, write
+#                                       # …then sign the zip with the family key, put it in site/downloads/ (for
+#                                       # Sparkle only: the page has no download, closed alpha), write
 #                                       # site/appcast.xml, deploy site/ to bin.floor1point2.com and commit the two
 #   SITE_ONLY=1 scripts/release.sh      # redeploy site/ as it is
 #
@@ -158,9 +159,8 @@ if [[ "${PUBLISH:-0}" == 1 ]]; then
   MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist" 2>/dev/null || echo "27.0")
   NAME="Bin-$VERSION-$BUILD.zip"   # a name of its own: one served from a cache under an old name wouldn't match its signature
   mkdir -p site/downloads
-  rm -f site/downloads/Bin-*.zip            # the site keeps the current release only
-  cp "$ZIP" "site/downloads/$NAME"
-  cp "$ZIP" site/downloads/Bin.zip          # a stable name for the page's Download link
+  rm -f site/downloads/Bin*.zip             # the site keeps the current release only
+  cp "$ZIP" "site/downloads/$NAME"          # no stable name: the page has no Download link (closed alpha)
   NOTES_HTML=$(printf '%s' "${NOTES:-Fixes and improvements.}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
   cat > site/appcast.xml <<XML
 <?xml version="1.0" encoding="utf-8"?>

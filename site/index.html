@@ -36,8 +36,9 @@
   .hero p strong { color: var(--bright); font-weight: 500; }
   .download { text-align: right; }
   .button { display: inline-block; padding: 14px 30px; border-radius: 999px; background: var(--accent); color: #0a0a0a; text-decoration: none; font-family: Silkscreen, monospace; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; }
-  .button[aria-disabled="true"] { background: transparent; color: var(--dim); border: 1px solid var(--border); pointer-events: none; }
+  .button[aria-disabled="true"] { background: transparent; color: var(--dim); border: 1px solid var(--border); cursor: default; }
   .download .meta { margin-top: 12px; color: var(--secondary); }
+  .download .note { margin: 8px 0 0; max-width: 21em; margin-left: auto; color: var(--dim); font-size: 14px; }
 
   .window { margin: 0 0 96px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: 0 40px 120px rgba(0,0,0,.6); }
   .window img { display: block; width: 100%; height: auto; }
@@ -67,6 +68,7 @@
   @media (max-width: 760px) {
     .hero { grid-template-columns: 1fr; padding-top: 56px; gap: 32px; }
     .download { text-align: left; }
+    .download .note { margin-left: 0; }
     .spec th { width: 42%; }
   }
 </style>
@@ -86,8 +88,9 @@
       <p><strong>A CD ripper for the Mac that does one thing:</strong> secure, verified FLAC from one specific drive. Insert a disc and get an album folder with tags, a cover, a cue sheet and a log. There are no formats to choose and no ripping settings.</p>
     </div>
     <div class="download">
-      <a class="button" id="download" aria-disabled="true" href="downloads/Bin.zip">No release yet</a>
+      <span class="button" aria-disabled="true">Closed alpha</span>
       <div class="meta term" id="release">macOS 27 · Apple silicon</div>
+      <p class="note">There's no download. If you're meant to have it, you already do, and it updates itself.</p>
     </div>
   </div>
 
@@ -135,7 +138,7 @@
 </footer>
 
 <script>
-  // The Download button and the release line come from the update feed: before the first release they stay off.
+  // Closed alpha: no download (as Whiterose's and Repertory's pages). The release line comes from the update feed.
   fetch("appcast.xml", { cache: "no-cache" })
     .then(r => r.ok ? r.text() : Promise.reject())
     .then(text => {
@@ -143,15 +146,9 @@
       const item = xml.querySelector("item");
       if (!item) return;
       const version = item.getElementsByTagName("sparkle:shortVersionString")[0]?.textContent;
-      const enclosure = item.querySelector("enclosure");
-      const size = Number(enclosure?.getAttribute("length") || 0);
       const date = new Date(item.querySelector("pubDate")?.textContent || "");
-      const button = document.getElementById("download");
-      button.removeAttribute("aria-disabled");
-      button.textContent = "Download";
       const parts = ["Version " + version];
       if (!isNaN(date)) parts.push(date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }));
-      if (size) parts.push((size / 1048576).toFixed(1) + " MB");
       parts.push("macOS 27 · Apple silicon");
       document.getElementById("release").textContent = parts.join(" · ");
     })
