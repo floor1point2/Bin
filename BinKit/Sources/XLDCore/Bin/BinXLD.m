@@ -19,6 +19,22 @@
 
 NSString * const BinXLDCoreRevision = @"r663";
 
+NSString * const BinXLDKeyTitle = XLD_METADATA_TITLE;
+NSString * const BinXLDKeyArtist = XLD_METADATA_ARTIST;
+NSString * const BinXLDKeyAlbum = XLD_METADATA_ALBUM;
+NSString * const BinXLDKeyAlbumArtist = XLD_METADATA_ALBUMARTIST;
+NSString * const BinXLDKeyGenre = XLD_METADATA_GENRE;
+NSString * const BinXLDKeyDate = XLD_METADATA_DATE;
+NSString * const BinXLDKeyDisc = XLD_METADATA_DISC;
+NSString * const BinXLDKeyTotalDiscs = XLD_METADATA_TOTALDISCS;
+NSString * const BinXLDKeyCompilation = XLD_METADATA_COMPILATION;
+NSString * const BinXLDKeyCatalog = XLD_METADATA_CATALOG;
+
+static volatile sig_atomic_t cancelFlag = 0;
+void BinXLDRequestCancel(void) { cancelFlag = 1; }
+BOOL BinXLDCancelRequested(void) { return cancelFlag != 0; }
+void BinXLDResetCancel(void) { cancelFlag = 0; }
+
 /* Defined by XLD's main.m, which Bin does not keep; read by
    XLDCustomClasses.m for window appearance only. */
 int XLDDarkModeSupportEnabled = 0;
@@ -54,10 +70,23 @@ static NSString *ARStatusName(XLDARStatus status)
 @property (nonatomic, readwrite) BOOL isAudio;
 @property (nonatomic, readwrite) BOOL preEmphasis;
 @property (nonatomic, readwrite, copy) NSString *isrc;
+@property (nonatomic, readwrite) BOOL digitalCopyPermitted;
+@property (nonatomic, readwrite, copy) NSString *cdTextTitle;
+@property (nonatomic, readwrite, copy) NSString *cdTextArtist;
+@property (nonatomic, readwrite, copy) NSString *cdTextAlbum;
+@property (nonatomic, readwrite, copy) NSString *cdTextAlbumArtist;
 @end
 
 @implementation BinXLDTrack
-- (void)dealloc { [_isrc release]; [super dealloc]; }
+- (void)dealloc
+{
+	[_isrc release];
+	[_cdTextTitle release];
+	[_cdTextArtist release];
+	[_cdTextAlbum release];
+	[_cdTextAlbumArtist release];
+	[super dealloc];
+}
 @end
 
 @interface BinXLDTrackResult ()
@@ -251,6 +280,13 @@ static NSString *CString(const char *s)
 		b.isAudio = (cdread->tracks[i].type == kTrackTypeAudio);
 		b.preEmphasis = [[[t metadata] objectForKey:XLD_METADATA_PREEMPHASIS] boolValue];
 		b.isrc = [[t metadata] objectForKey:XLD_METADATA_ISRC];
+		b.digitalCopyPermitted = [[[t metadata] objectForKey:XLD_METADATA_DCP] boolValue];
+		/* CD-Text, as read_cd_text stored it in the track's metadata */
+		NSDictionary *text = (NSDictionary *)cdread->tracks[i].metadata;
+		b.cdTextTitle = [text objectForKey:@"Title"];
+		b.cdTextArtist = [text objectForKey:@"Artist"];
+		b.cdTextAlbum = [text objectForKey:@"Album"];
+		b.cdTextAlbumArtist = [text objectForKey:@"AlbumArtist"];
 		[out addObject:b];
 		[b release];
 	}
@@ -280,7 +316,8 @@ static NSString *CString(const char *s)
                   retryCount:(int)retryCount
           checkInconsistency:(BOOL)checkInconsistency
                trustARResult:(BOOL)trustARResult
-                 logFileName:(NSString *)logFileName
+                 includeHTOA:(BOOL)includeHTOA
+                 cueFileName:(NSString *)cueFileName
                        title:(NSString *)title
                       artist:(NSString *)artist
 {
@@ -307,13 +344,13 @@ static NSString *CString(const char *s)
 	   checkInconsistency:checkInconsistency
 			trustARResult:trustARResult
 		   scanReplayGain:NO
-				gapStatus:(0 << 16) | 0];
+				gapStatus:(0 << 16) | (includeHTOA ? 0 : 3)];
 	[result setDate:[NSDate date]];
-	[result setIncludeHTOA:YES];
+	[result setIncludeHTOA:includeHTOA];
 	[result setTOC:trackList];
 	[result setTitle:title andArtist:artist];
 	[result setProcessOfExistingFiles:0];
-	if(logFileName) [result setLogFileName:logFileName];
+	if(cueFileName) [result setCueFileName:cueFileName];
 	if(accurateRipState == kXLDAccurateRipDBStateFound) [result setAccurateRipDB:accurateRipDB];
 }
 
@@ -389,7 +426,7 @@ compressionLevel:(int)compressionLevel
 
 	BOOL detectOffset = NO;
 	if(!testMode && [result accurateRipDB] && (currentTrack > 0)) detectOffset = YES;
-	if(!testMode && [result logFileName]) [result addLogDirectory:[path stringByDeletingLastPathComponent]];
+	if(!testMode && [result cueFileName]) [result addCueDirectory:[path stringByDeletingLastPathComponent] withIndex:0];
 
 	[decoder seekToFrame:index];
 	if([decoder error]) {
@@ -423,6 +460,14 @@ compressionLevel:(int)compressionLevel
 
 	do {
 		NSAutoreleasePool *pool2 = [[NSAutoreleasePool alloc] init];
+		/* XLDConverterTask's stopConvert */
+		if(cancelFlag) {
+			ok = NO;
+			ripResult->cancelled = YES;
+			if(error) *error = BinXLDError(@"Cancelled.");
+			[pool2 release];
+			break;
+		}
 		if(!lasttrack && framesToCopy < samplesperloop) samplesperloop = (int)framesToCopy;
 		int ret = [decoder decodeToBuffer:buffer frames:samplesperloop];
 		if([decoder error]) {
@@ -525,9 +570,52 @@ finish:
 	return [result logStr];
 }
 
-- (void)saveLog
+- (void)setMetadata:(NSDictionary *)metadata forTrack:(int)track
 {
-	[result saveLog];
+	if(track < 1 || track > [trackList count]) return;
+	[[[trackList objectAtIndex:track-1] metadata] addEntriesFromDictionary:metadata];
+}
+
+- (int)peakOfSamplesFrom:(int64_t)index length:(int64_t)length
+{
+	if(length <= 0) return 0;
+	cddaRipResult scratch;
+	memset(&scratch, 0, sizeof(scratch));
+	XLDCDDARipper *decoder = [[XLDCDDARipper alloc] init];
+	[decoder setRipperMode:[session ripperMode]];
+	[decoder setRetryCount:[session retryCount]];
+	[decoder setOffsetCorrectionValue:[session offsetCorrectionValue]];
+	[decoder setTestMode];
+	if(![decoder openFile:(char *)[_device UTF8String]]) {
+		[decoder closeFile];
+		[decoder release];
+		return -1;
+	}
+	[decoder setResultStructure:&scratch];
+	[decoder seekToFrame:index];
+	int peak = 0;
+	int *buf = malloc(8192*2*4);
+	int64_t left = length;
+	while(left > 0 && !cancelFlag) {
+		int n = left > 8192 ? 8192 : (int)left;
+		[decoder decodeToBufferWithoutReport:buf frames:n];
+		int i;
+		for(i=0;i<n*2;i++) {
+			int v = buf[i] >> 16;
+			if(v < 0) v = -v;
+			if(v > peak) peak = v;
+		}
+		left -= n;
+	}
+	free(buf);
+	[decoder closeFile];
+	[decoder release];
+	return peak;
+}
+
+- (void)saveCueSheet
+{
+	[result saveCuesheetIfNeeded];
 }
 
 - (void)close

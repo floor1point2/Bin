@@ -18,6 +18,24 @@ NS_ASSUME_NONNULL_BEGIN
 /// XLD source revision the core was taken from.
 extern NSString * const BinXLDCoreRevision;
 
+/// Ask the rip in progress to stop at the next block (async-signal-safe:
+/// it only sets a flag, so a SIGINT handler may call it).
+void BinXLDRequestCancel(void);
+BOOL BinXLDCancelRequested(void);
+void BinXLDResetCancel(void);
+
+/// XLD metadata keys (XLD_Prefix.pch), for -setMetadata:forTrack:.
+extern NSString * const BinXLDKeyTitle;
+extern NSString * const BinXLDKeyArtist;
+extern NSString * const BinXLDKeyAlbum;
+extern NSString * const BinXLDKeyAlbumArtist;
+extern NSString * const BinXLDKeyGenre;
+extern NSString * const BinXLDKeyDate;
+extern NSString * const BinXLDKeyDisc;
+extern NSString * const BinXLDKeyTotalDiscs;
+extern NSString * const BinXLDKeyCompilation;
+extern NSString * const BinXLDKeyCatalog;
+
 /// One track of the disc's table of contents, after pregap detection.
 /// Frame counts are in samples (588 per sector), as XLD counts them.
 @interface BinXLDTrack : NSObject
@@ -28,6 +46,12 @@ extern NSString * const BinXLDCoreRevision;
 @property (nonatomic, readonly) BOOL isAudio;
 @property (nonatomic, readonly) BOOL preEmphasis;
 @property (nonatomic, readonly, copy, nullable) NSString *isrc;
+@property (nonatomic, readonly) BOOL digitalCopyPermitted;
+/// CD-Text, when the disc has it (XLDCDDABackend read_cd_text).
+@property (nonatomic, readonly, copy, nullable) NSString *cdTextTitle;
+@property (nonatomic, readonly, copy, nullable) NSString *cdTextArtist;
+@property (nonatomic, readonly, copy, nullable) NSString *cdTextAlbum;
+@property (nonatomic, readonly, copy, nullable) NSString *cdTextAlbumArtist;
 @end
 
 /// Per-track results as XLD's cddaRipResult and XLDTrackValidator hold them.
@@ -96,14 +120,32 @@ extern NSString * const BinXLDCoreRevision;
 
 /// Sets up the XLD ripping session and XLDCDDAResult for this disc, as
 /// XLDController -beginDecode: does. Call after readTracksWithSubchannel:.
-/// cdparanoia mode (kRipperModeParanoia), no C2.
+/// cdparanoia mode (kRipperModeParanoia), no C2. includeHTOA chooses XLD's
+/// extraction mode: YES is mode 0 ("Analyzed, Appended": audio before track
+/// 1 goes into track 1), NO is mode 3 ("Analyzed, Appended (except HTOA)",
+/// stock XLD's setting on this Mac): gaps are appended to the previous
+/// track either way.
 - (void)prepareRipWithOffset:(int)offset
                   retryCount:(int)retryCount
           checkInconsistency:(BOOL)checkInconsistency
                trustARResult:(BOOL)trustARResult
-              logFileName:(nullable NSString *)logFileName
+                 includeHTOA:(BOOL)includeHTOA
+                 cueFileName:(nullable NSString *)cueFileName
                        title:(NSString *)title
                       artist:(NSString *)artist;
+
+/// Sets XLD metadata (keys above) on a track, for XLD's cue sheet writer.
+- (void)setMetadata:(NSDictionary<NSString *, id> *)metadata forTrack:(int)track;
+
+/// Reads `length` samples from sample 0 with the offset applied (cdparanoia,
+/// not counted in any statistics) and returns the largest absolute sample
+/// value, or -1 if the read failed. Used to tell whether the pregap before
+/// track 1 holds audio (RP9).
+- (int)peakOfSamplesFrom:(int64_t)index length:(int64_t)length;
+
+/// Writes XLD's cue sheet beside the tracks (XLDCDDAResult
+/// -saveCuesheetIfNeeded). Writes nothing unless every audio track was ripped.
+- (void)saveCueSheet;
 
 /// Reads one track and writes it as FLAC through XLD's XLDFlacOutputTask,
 /// following XLDConverterTask -convert for a CD source. index and length
@@ -123,8 +165,6 @@ compressionLevel:(int)compressionLevel
 
 /// XLD's log for the rip (XLDCDDAResult -logStr).
 - (NSString *)logString;
-/// Writes the log beside the tracks (XLDCDDAResult -saveLog).
-- (void)saveLog;
 
 /// Closes the drive (xld_cdda_close) and ends the session.
 - (void)close;

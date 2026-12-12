@@ -22,6 +22,7 @@ let package = Package(
     platforms: [.macOS("27.0")],
     products: [
         .library(name: "XLDCore", targets: ["XLDCore"]),
+        .library(name: "BinRip", targets: ["BinRip"]),
         .executable(name: "bin", targets: ["bin"]),
     ],
     targets: [
@@ -80,10 +81,34 @@ let package = Package(
                 .unsafeFlags(["-L\(homebrew)/lib"]),
             ]
         ),
+        // Bin's own libFLAC calls: tags, and decoding to prove a file (RP13).
+        .target(
+            name: "BinFLAC",
+            path: "Sources/BinFLAC",
+            publicHeadersPath: "include",
+            cSettings: [.unsafeFlags(["-I\(homebrew)/include"])],
+            linkerSettings: [.linkedLibrary("FLAC"), .unsafeFlags(["-L\(homebrew)/lib"])]
+        ),
+        // Every naming rule, in one place (OUT3-OUT12).
+        .target(name: "BinNaming", path: "Sources/BinNaming"),
+        // MusicBrainz, the Cover Art Archive, tags (MD1-MD9).
+        .target(name: "BinMetadata", path: "Sources/BinMetadata"),
+        // The rip sequence, outcomes, the working folder (RP1-RP16, OUT1-OUT13).
+        .target(
+            name: "BinRip",
+            dependencies: ["XLDCore", "XLDFlacOutput", "BinFLAC", "BinNaming", "BinMetadata"],
+            path: "Sources/BinRip",
+            linkerSettings: [.linkedFramework("IOKit")]
+        ),
+        .testTarget(name: "BinNamingTests", dependencies: ["BinNaming"], path: "Tests/BinNamingTests"),
+        .testTarget(name: "BinMetadataTests", dependencies: ["BinMetadata"], path: "Tests/BinMetadataTests",
+                    resources: [.copy("Fixtures")]),
+        .testTarget(name: "BinRipTests", dependencies: ["BinRip", "BinFLAC", "BinNaming", "BinMetadata"], path: "Tests/BinRipTests"),
         .executableTarget(
             name: "bin",
-            dependencies: ["XLDCore", "XLDFlacOutput"],
+            dependencies: ["XLDCore", "XLDFlacOutput", "BinRip", "BinNaming", "BinMetadata"],
             path: "Sources/bin",
+            exclude: ["Info.plist"],
             linkerSettings: [
                 // Gives the tool a bundle version, which XLD's log header and
                 // FLAC ENCODER tag read from the main bundle, and an ATS
@@ -96,5 +121,6 @@ let package = Package(
                 ]),
             ]
         ),
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )

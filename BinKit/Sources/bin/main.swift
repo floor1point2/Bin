@@ -1,18 +1,14 @@
-// bin: Bin's command-line tool (PRD T2). Spikes V1 and V2.
+// bin: Bin's command-line tool (PRD T2), over BinKit. No app UI yet.
 //
-//   bin drive [--device /dev/diskN] [--no-cache]
-//   bin rip --offset <n> --out <folder> [--device /dev/diskN] [--retries <n>]
-//           [--tracks 1,2,...] [--no-accuraterip]
-//
-// The rip sequence here is new code. Its order follows XLD r663's
-// XLDController -readPreGapOfDisc: and -beginDecode: and XLDConverterTask
-// -convert; the reading, re-reading, checksums and AccurateRip checks are
-// XLD's, reached through BinXLD (Sources/XLDCore/Bin).
+// The rip sequence is in BinRip; naming rules in BinNaming; MusicBrainz,
+// the cover and tags in BinMetadata. Reading, re-reading, checksums and
+// AccurateRip are XLD r663's, through BinXLD.
 
 import Foundation
-import IOKit
-import IOKit.storage
 import XLDCore
+import BinRip
+import BinNaming
+import BinMetadata
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -29,312 +25,399 @@ func eprint(_ s: String) {
 
 struct Args {
     var command = ""
-    var options: [String: String] = [:]
+    var positional: [String] = []
+    var options: [String: [String]] = [:]
     var flags: Set<String> = []
+
+    static let valued: Set<String> = [
+        "--offset", "--out", "--device", "--retries", "--tracks", "--release", "--track",
+        "--artist", "--album", "--edition", "--year", "--date", "--genre", "--title", "--track-artist",
+    ]
 
     init(_ argv: [String]) throws {
         var it = argv.dropFirst().makeIterator()
         guard let cmd = it.next() else { throw CLIError(Args.usage) }
         command = cmd
-        let valued: Set<String> = ["--offset", "--out", "--device", "--retries", "--tracks"]
         while let a = it.next() {
-            if valued.contains(a) {
+            if Args.valued.contains(a) {
                 guard let v = it.next() else { throw CLIError("\(a) needs a value") }
-                options[a] = v
+                options[a, default: []].append(v)
             } else if a.hasPrefix("--") {
                 flags.insert(a)
             } else {
-                throw CLIError("Unexpected argument: \(a)\n\n\(Args.usage)")
+                positional.append(a)
             }
         }
     }
 
+    func value(_ k: String) -> String? { options[k]?.last }
+    func has(_ f: String) -> Bool { flags.contains(f) }
+
     static let usage = """
     usage:
-      bin drive [--device /dev/diskN] [--no-cache]
-      bin rip --offset <n> --out <folder> [--device /dev/diskN] [--retries <n>]
-              [--tracks 1,2,...] [--no-accuraterip]
+      bin rip [--out <folder>] [--release <mbid>] [--offline] [--no-eject]
+              [--keep-both | --replace] [--no-accuraterip] [--tracks 1,2,...]
+              [--artist <a>] [--album <a>] [--edition <e>] [--year <yyyy>] [--date <d>]
+              [--genre <g>] [--title N=<title>]... [--track-artist N=<artist>]...
+      bin rerip <album or disc folder> --track <n> [--no-eject]
+      bin lookup [--release <mbid>] [--offline]     what a rip would be named, without ripping
+      bin drive [--cache]                           the drive, its lock, and (--cache) XLD's cache test
+      bin config [rip-location <folder>] [eject on|off]
+      bin unfinished [--out <folder>] [--remove]    rips left by a cancel or crash
     """
 }
 
-// MARK: - The drive
+// MARK: - Output
 
-/// BSD names of whole optical media (IOCDMedia) currently present.
-func cdMediaDevices() -> [String] {
-    var iter: io_iterator_t = 0
-    guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kIOCDMediaClass), &iter) == KERN_SUCCESS else { return [] }
-    defer { IOObjectRelease(iter) }
-    var out: [String] = []
-    while case let obj = IOIteratorNext(iter), obj != 0 {
-        if let name = IORegistryEntryCreateCFProperty(obj, kIOBSDNameKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
-            out.append("/dev/" + name)
-        }
-        IOObjectRelease(obj)
+final class Console: RipReporter {
+    var lastShown = -1
+    func say(_ line: String) { print(line) }
+    func progress(track: Int, pass: String, fraction: Double) {
+        let pct = Int(fraction * 100)
+        if pct == lastShown { return }
+        lastShown = pct
+        FileHandle.standardError.write(String(format: "\rTrack %02d  %@  %3d%%", track, pass, pct).data(using: .utf8)!)
     }
-    return out
+    func endProgress() {
+        if lastShown >= 0 { FileHandle.standardError.write("\r\u{1B}[K".data(using: .utf8)!) }
+        lastShown = -1
+    }
 }
 
+// MARK: - The disc and its metadata
+
 func resolveDevice(_ args: Args) throws -> String {
-    if let d = args.options["--device"] { return d }
-    let found = cdMediaDevices()
+    if let d = args.value("--device") { return d }
+    let found = SystemDrive.cdMediaDevices()
     guard let first = found.first else { throw CLIError("No audio CD found. Insert a disc in the SuperDrive.") }
     if found.count > 1 { throw CLIError("More than one disc found (\(found.joined(separator: ", "))); pass --device.") }
     return first
 }
 
-@discardableResult
-func run(_ path: String, _ args: [String]) -> (Int32, String) {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: path)
-    p.arguments = args
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = pipe
-    do { try p.run() } catch { return (-1, "\(error)") }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    return (p.terminationStatus, String(decoding: data, as: UTF8.self))
-}
-
-/// XLD unmounts the disc before reading it (XLDOpticalDriveManager), so
-/// nothing else reads the drive during the rip, and mounts it again after.
-func unmount(_ device: String) throws {
-    let (status, out) = run("/usr/sbin/diskutil", ["unmountDisk", device])
-    if status != 0 { throw CLIError("Could not unmount \(device): \(out.trimmingCharacters(in: .whitespacesAndNewlines))") }
-}
-
-func remount(_ device: String) {
-    run("/usr/sbin/diskutil", ["mountDisk", device])
-}
-
-func openDisc(_ device: String) throws -> BinXLDDisc {
-    try unmount(device)
-    do {
-        return try BinXLDDisc(device: device)
-    } catch {
-        remount(device)
-        throw error
+func printTOC(_ disc: OpenDisc) {
+    print("     Track |   Start  |  Length  |   Gap    | Start sector | Notes")
+    for t in disc.tracks {
+        var notes: [String] = [t.isAudio ? "audio" : "data"]
+        if t.preEmphasis { notes.append("pre-emphasis") }
+        if let i = t.isrc { notes.append("ISRC \(i)") }
+        print(String(format: "      %3d  | %@ | %@ | %@ |   %7lld    | %@", t.number, TimeFormat.msf(t.index),
+                     TimeFormat.msf(t.frames), TimeFormat.msf(t.gap), t.index / 588, notes.joined(separator: ", ")))
     }
+    if let m = disc.xld.mcn { print("MCN: \(m)") }
 }
 
-// MARK: - Formatting
-
-func msf(_ frames: Int64) -> String {
-    let min = frames / 44100 / 60
-    var f = frames - min * 44100 * 60
-    let sec = f / 44100
-    f -= sec * 44100
-    return String(format: "%02lld:%02lld:%02lld", min, sec, f * 75 / 44100)
-}
-
-func hex(_ v: UInt32) -> String { String(format: "%08X", v) }
-
-func printTOC(_ tracks: [BinXLDTrack]) {
-    print("     Track |   Start  |  Length  | Gap      | Start sector | Type")
-    for t in tracks {
-        print(String(format: "      %3d  | %@ | %@ | %@ |   %7lld    | %@%@%@",
-                     t.number, msf(t.index), msf(t.frames), msf(t.gap), t.index / 588,
-                     t.isAudio ? "audio" : "data",
-                     t.preEmphasis ? ", pre-emphasis" : "",
-                     t.isrc.map { ", ISRC \($0)" } ?? ""))
+/// MD1-MD3: MusicBrainz by disc ID, a choice when several releases match,
+/// CD-Text or blank fields when none (or offline).
+func lookUpMetadata(_ disc: OpenDisc, _ args: Args) throws -> AlbumMetadata {
+    let discID = disc.musicBrainzDiscID
+    let trackCount = disc.audioTracks.count
+    print("MusicBrainz disc ID: \(discID)")
+    if args.has("--offline") {
+        print("Offline: no lookup; CD-Text or blank fields.")
+        return disc.cdText
     }
-}
-
-// MARK: - AccurateRip
-
-/// The AccurateRip database URL for the disc. Ported line for line from
-/// XLDCueParser -accurateRipData (r663), with every track enabled.
-func accurateRipURL(tracks: [BinXLDTrack], totalFrames: Int64) -> URL {
-    var discId1: UInt32 = 0, discId2: UInt32 = 0, cddbDiscId: UInt32 = 0
-    let totalTrack = tracks.count
-    var totalAudioTrack = tracks.count
-    if let last = tracks.last, !last.isAudio { totalAudioTrack -= 1 }
-    for (i, t) in tracks.enumerated() {
-        let trackOffset = UInt32(t.index / 588)
-        if i < totalAudioTrack {
-            discId1 &+= trackOffset
-            discId2 &+= (trackOffset != 0 ? trackOffset : 1) &* UInt32(i + 1)
+    let mb = MusicBrainzClient()
+    var releaseID = args.value("--release")
+    if releaseID == nil {
+        let candidates: [ReleaseCandidate]
+        do { candidates = try mb.releases(discID: discID, toc: disc.toc) }
+        catch {
+            print("MusicBrainz didn't answer (\(error)); using CD-Text or blank fields.")
+            return disc.cdText
         }
-        var r: UInt32 = 0
-        var n = trackOffset / 75 + 2
-        while n > 0 { r += n % 10; n /= 10 }
-        cddbDiscId &+= r
-    }
-    let leadOut = UInt32(totalFrames / 588)
-    discId1 &+= leadOut
-    discId2 &+= leadOut &* UInt32(totalAudioTrack + 1)
-    let firstIndexSeconds = UInt32(tracks[0].index / 588 / 75)
-    cddbDiscId = ((cddbDiscId % 255) << 24) | ((leadOut / 75 - firstIndexSeconds) << 8) | UInt32(totalTrack)
-    let s = String(format: "http://www.accuraterip.com/accuraterip/%01x/%01x/%01x/dBAR-%03d-%08x-%08x-%08x.bin",
-                   discId1 & 0xF, discId1 >> 4 & 0xF, discId1 >> 8 & 0xF, totalAudioTrack, discId1, discId2, cddbDiscId)
-    return URL(string: s)!
-}
-
-// MARK: - Proof after encoding (spike version of PRD RP13)
-
-/// CRC-32 (IEEE, as XLDTrackValidator computes it) of the PCM a FLAC file
-/// decodes to, as 16-bit little-endian interleaved samples. Uses Homebrew's
-/// flac for the spike.
-func decodedCRC32(of path: String) -> UInt32? {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/flac")
-    p.arguments = ["-d", "-c", "-s", "--force-raw-format", "--endian=little", "--sign=signed", path]
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = FileHandle.nullDevice
-    do { try p.run() } catch { return nil }
-    var crc = CRC32()
-    let h = pipe.fileHandleForReading
-    while true {
-        let chunk = h.readData(ofLength: 1 << 20)
-        if chunk.isEmpty { break }
-        crc.update(chunk)
-    }
-    p.waitUntilExit()
-    return p.terminationStatus == 0 ? crc.value : nil
-}
-
-struct CRC32 {
-    static let table: [UInt32] = (0..<256).map { i -> UInt32 in
-        var c = UInt32(i)
-        for _ in 0..<8 { c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1 }
-        return c
-    }
-    private var crc: UInt32 = 0xFFFF_FFFF
-    mutating func update(_ data: Data) {
-        data.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
-            for b in buf { crc = CRC32.table[Int((crc ^ UInt32(b)) & 0xFF)] ^ (crc >> 8) }
+        switch candidates.count {
+        case 0:
+            print("MusicBrainz has no release with this disc." + (disc.cdText.source == .cdText ? " Using the disc's CD-Text." : " Fields are blank; fill them with --artist, --album, --title N=..."))
+            return disc.cdText
+        case 1:
+            releaseID = candidates[0].id
+            print("Release: \(candidates[0].summary)")
+        default:
+            print("\(candidates.count) releases match this disc:")
+            for (i, c) in candidates.enumerated() { print(String(format: "  %2d. ", i + 1) + c.summary + "  [\(c.id)]") }
+            if isatty(STDIN_FILENO) == 1 {
+                FileHandle.standardOutput.write("Which one? (number; the barcode on the case settles it) ".data(using: .utf8)!)
+                guard let line = readLine(), let n = Int(line.trimmingCharacters(in: .whitespaces)), n >= 1, n <= candidates.count else {
+                    throw CLIError("No release chosen.")
+                }
+                releaseID = candidates[n - 1].id
+            } else {
+                throw CLIError("Several releases match; pass --release <mbid> with one of the IDs above.")
+            }
         }
     }
-    var value: UInt32 { crc ^ 0xFFFF_FFFF }
+    var album = try mb.album(releaseID: releaseID!, discID: discID, trackCount: trackCount)
+    if album.tracks.count != trackCount {
+        print("Note: the release lists \(album.tracks.count) tracks on this disc; the disc has \(trackCount).")
+    }
+    album.discID = discID
+    return album
+}
+
+/// MD4: field overrides.
+func applyOverrides(_ a: inout AlbumMetadata, _ args: Args) throws {
+    if let v = args.value("--artist") { a.albumArtist = v; a.albumArtistForFolder = v }
+    if let v = args.value("--album") { a.album = v }
+    if let v = args.value("--edition") { a.edition = v }
+    if let v = args.value("--year") { a.originalYear = v }
+    if let v = args.value("--date") { a.date = v }
+    if let v = args.value("--genre") { a.genre = v }
+    func pairs(_ key: String) throws -> [(Int, String)] {
+        try (args.options[key] ?? []).map { s in
+            guard let eq = s.firstIndex(of: "="), let n = Int(s[..<eq]) else { throw CLIError("\(key) takes N=value, got \(s)") }
+            return (n, String(s[s.index(after: eq)...]))
+        }
+    }
+    for (n, v) in try pairs("--title") {
+        if let i = a.tracks.firstIndex(where: { $0.number == n }) { a.tracks[i].title = v }
+        else { a.tracks.append(TrackMetadata(number: n, title: v, artist: a.albumArtist)) }
+    }
+    for (n, v) in try pairs("--track-artist") {
+        if let i = a.tracks.firstIndex(where: { $0.number == n }) { a.tracks[i].artist = v }
+        else { a.tracks.append(TrackMetadata(number: n, title: "", artist: v)) }
+    }
+    // A track with no artist of its own takes the album artist.
+    for i in a.tracks.indices where a.tracks[i].artist.isEmpty { a.tracks[i].artist = a.albumArtist }
+}
+
+func albumFolderName(_ a: AlbumMetadata) -> String {
+    let artist = a.albumArtistForFolder.isEmpty ? a.albumArtist : a.albumArtistForFolder
+    return Naming.fileSystemName(Naming.albumFolder(artist: artist, album: a.album, edition: a.edition, year: a.originalYear))
+}
+
+func printPlan(_ a: AlbumMetadata, _ disc: OpenDisc) {
+    let folder = albumFolderName(a)
+    let audio = disc.audioTracks
+    let differ = Naming.trackArtistsDiffer(audio.map { a.track(Int($0.number))?.artist ?? a.albumArtist })
+    print("\nAlbum folder: \(folder)" + (a.discTotal > 1 ? "/\(Naming.discFolder(a.discNumber))" : ""))
+    for t in audio {
+        let n = Int(t.number)
+        let tm = a.track(n)
+        print("  " + Naming.fileSystemName(Naming.trackFile(number: n, trackCount: audio.count, title: tm?.title ?? "",
+                                                            artist: differ ? tm?.artist : nil)))
+    }
+    var facts = ["source \(a.source.rawValue)"]
+    if !a.date.isEmpty { facts.append("date \(a.date)") }
+    if !a.originalDate.isEmpty { facts.append("first released \(a.originalDate)") }
+    if !a.genre.isEmpty { facts.append("genre \(a.genre)") }
+    if !a.label.isEmpty { facts.append("label \(a.label)") }
+    if !a.catalogNumber.isEmpty { facts.append("cat. \(a.catalogNumber)") }
+    if !a.barcode.isEmpty { facts.append("barcode \(a.barcode)") }
+    if a.discTotal > 1 { facts.append("disc \(a.discNumber) of \(a.discTotal)") }
+    if a.isCompilation { facts.append("compilation") }
+    print("  (" + facts.joined(separator: " · ") + ")")
+}
+
+// MARK: - Cancel (RP15)
+
+func installCancelHandler() {
+    signal(SIGINT) { _ in
+        if BinXLDCancelRequested() { _exit(130) }   // a second Ctrl-C quits at once
+        BinXLDRequestCancel()
+        let msg = "\nCancelling at the next block...\n"
+        _ = msg.withCString { write(STDERR_FILENO, $0, strlen($0)) }
+    }
 }
 
 // MARK: - Commands
 
-func driveCommand(_ args: Args) throws {
+func ripLocation(_ args: Args, _ config: Config) throws -> URL {
+    try RipLocation.check(args.value("--out") ?? config.effectiveRipLocation)
+}
+
+func ripCommand(_ args: Args) throws -> Int32 {
+    let config = Config.load()
+    let root = try ripLocation(args, config)
+    let eject = config.effectiveEject && !args.has("--no-eject")
+    var options = RipOptions()
+    options.useAccurateRip = !args.has("--no-accuraterip") && !args.has("--offline")
+    // Hidden overrides, for testing only (DR2 has no preferences).
+    if let o = args.value("--offset") { guard let v = Int32(o) else { throw CLIError("--offset takes a number") }; options.readOffset = v }
+    if let r = args.value("--retries") { guard let v = Int32(r) else { throw CLIError("--retries takes a number") }; options.retryCount = v }
+    if let list = args.value("--tracks") { options.tracks = Set(list.split(separator: ",").compactMap { Int($0) }) }
+
+    let unfinished = WorkingFolder.unfinished(in: root)
+    if !unfinished.isEmpty {
+        print("Note: \(unfinished.count) unfinished rip\(unfinished.count == 1 ? "" : "s") in \(root.path) (`bin unfinished` lists them).")
+    }
+
     let device = try resolveDevice(args)
-    let disc = try openDisc(device)
-    defer { disc.close(); remount(device) }
+    let disc = try OpenDisc(device: device)
+    var ejectAtEnd = false
+    defer { disc.close(eject: ejectAtEnd) }
+    print("Used drive : \(disc.enclosure.map(\.description) ?? "?") · mechanism \(disc.mechanism)")
+    print("Media type : \(disc.xld.mediaType)\nDevice     : \(device)\n")
+    printTOC(disc)
+
+    // OUT2.
+    let needed = disc.xld.totalFrames * 4
+    if let short = RipLocation.shortfall(at: root, needed: needed) {
+        throw CLIError(String(format: "Not enough room in %@: the disc needs %.0f MB uncompressed; free %.0f MB more.", root.path, Double(needed) / 1e6, Double(short) / 1e6))
+    }
+
+    var album = try lookUpMetadata(disc, args)
+    try applyOverrides(&album, args)
+    printPlan(album, disc)
+
+    var cover: CoverArt.Result?
+    if let id = album.releaseID {
+        do {
+            cover = try CoverArt.front(releaseID: id)
+            print(cover.map { "Cover: \($0.width)×\($0.height)\($0.resized ? " (scaled down to 3,000 px)" : "")" } ?? "No cover in the Cover Art Archive; ripping without one.")
+        } catch {
+            print("Cover Art Archive didn't answer (\(error)); ripping without a cover.")
+        }
+    }
+
+    let choice: ExistingAlbumChoice = args.has("--replace") ? .replace : args.has("--keep-both") ? .keepBoth : .ask
+    let placement = try Placement.plan(root: root, albumFolderName: albumFolderName(album),
+                                       disc: album.discNumber, discTotal: album.discTotal, choice: choice)
+    if let e = placement.existingAlbumFolder { print("Adding \(placement.discFolderName ?? "") to \(e.lastPathComponent)") }
+    if let r = placement.replacing { print("Will move \(r.lastPathComponent) to the Trash when the rip is in place.") }
+    print("")
+
+    installCancelHandler()
+    let awake = StayAwake(reason: "Bin is ripping a CD")
+    defer { awake.release() }
+    let console = Console()
+    let started = Date()
+    let report = try Ripper(disc: disc, reporter: console).rip(album: album, placement: placement, cover: cover, options: options)
+    if report.cancelled { return 130 }
+
+    print("\nOutcome:")
+    for t in report.tracks {
+        let mark = t.verdict.outcome == .accurate ? "✓" : t.verdict.outcome == .consistent ? "○" : "✕"
+        let why = t.verdict.outcome == .accurate ? t.accurateRipText : t.verdict.reasons.joined(separator: "; ")
+        print(String(format: "  %@ %02d %@  %@", mark, t.number, t.verdict.outcome.description.padding(toLength: 10, withPad: " ", startingAt: 0), why))
+    }
+    print("Album: \(report.album)")
+    print("Ripped to: \(report.discFolder?.path ?? "?")")
+    print("Took \(Int(Date().timeIntervalSince(started))) s")
+    ejectAtEnd = eject
+    return report.album == .suspect ? 1 : 0
+}
+
+func reripCommand(_ args: Args) throws -> Int32 {
+    guard let folderArg = args.positional.first else { throw CLIError("bin rerip <album or disc folder> --track <n>") }
+    guard let ts = args.value("--track"), let n = Int(ts) else { throw CLIError("--track <n> is required") }
+    var folder = URL(fileURLWithPath: (folderArg as NSString).expandingTildeInPath).standardizedFileURL
+    _ = try RipLocation.check(folder.deletingLastPathComponent().path)
+    let config = Config.load()
+    let device = try resolveDevice(args)
+    let disc = try OpenDisc(device: device)
+    var ejectAtEnd = false
+    defer { disc.close(eject: ejectAtEnd) }
+    // An album folder with Disc N folders: pick the one ripped from this disc.
+    let fm = FileManager.default
+    let subs = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("Disc ") }
+    if !subs.isEmpty {
+        let id = disc.accurateRipID.string
+        guard let match = subs.first(where: { d in AlbumState.logs(in: d).contains { (try? String(contentsOf: $0, encoding: .utf8))?.contains("AccurateRip disc ID : \(id)") == true } }) else {
+            throw CLIError("None of the discs in \(folder.lastPathComponent) was ripped from the disc in the drive.")
+        }
+        folder = match
+    }
+    var options = RipOptions()
+    options.useAccurateRip = !args.has("--no-accuraterip")
+    if let o = args.value("--offset"), let v = Int32(o) { options.readOffset = v }
+    installCancelHandler()
+    let awake = StayAwake(reason: "Bin is ripping a CD")
+    defer { awake.release() }
+    let r = try Ripper(disc: disc, reporter: Console()).rerip(discFolder: folder, track: n, options: options)
+    print("Track \(n): earlier \(r.old?.description ?? "unknown"), this read \(r.new.outcome)" +
+          (r.new.reasons.isEmpty ? "" : " (\(r.new.reasons.joined(separator: "; ")))"))
+    print(r.replaced ? "The new rip replaced the earlier one (moved to the Trash)." : "The earlier rip is as good or better; kept it.")
+    print("Album folder: \(r.albumFolder.path)")
+    ejectAtEnd = config.effectiveEject && !args.has("--no-eject")
+    return r.new.outcome == .suspect && !r.replaced ? 1 : 0
+}
+
+func lookupCommand(_ args: Args) throws -> Int32 {
+    let device = try resolveDevice(args)
+    let disc = try OpenDisc(device: device, readSubchannel: false)
+    defer { disc.close(eject: false) }
+    print("AccurateRip disc ID: \(disc.accurateRipID.string)")
+    var album = try lookUpMetadata(disc, args)
+    try applyOverrides(&album, args)
+    printPlan(album, disc)
+    if let id = album.releaseID {
+        let cover = try? CoverArt.front(releaseID: id)
+        print(cover.map { "Cover: \($0.width)×\($0.height)\($0.resized ? ", would be scaled down" : "")" } ?? "No cover found")
+    }
+    return 0
+}
+
+func driveCommand(_ args: Args) throws -> Int32 {
+    let device = try resolveDevice(args)
+    let enclosure = SystemDrive.enclosureIdentity(device: device)
+    try SystemDrive.unmount(device)
+    let xld: BinXLDDisc
+    do { xld = try BinXLDDisc(device: device) } catch { SystemDrive.remount(device); throw error }
+    defer { xld.close(); SystemDrive.remount(device) }
+    let mechanism = DriveIdentity(vendor: xld.vendor, product: xld.product, revision: xld.revision)
     print("Device     : \(device)")
-    print("Vendor     : \(disc.vendor)")
-    print("Product    : \(disc.product)")
-    print("Firmware   : \(disc.revision)")
-    print("Media type : \(disc.mediaType)")
-    print("Used drive : \(disc.driveString)")
-    let tracks = disc.readTracks(withSubchannel: false)
-    print("Disc       : \(tracks.count) tracks, \(msf(disc.totalFrames))")
-    if args.flags.contains("--no-cache") { return }
-    // XLD opens its own descriptor for the measurement; close ours first.
-    disc.close()
-    print("\nXLD drive cache analysis (this reads the disc for a few minutes)...")
+    print("Enclosure  : \(enclosure.map(\.description) ?? "(no name from macOS)")")
+    print("Mechanism  : \(mechanism)")
+    print("Media type : \(xld.mediaType)")
+    print("Lock       : " + (DriveLock.refusal(enclosure: enclosure, mechanism: mechanism) == nil ? "the calibrated drive" : "NOT the calibrated drive"))
+    print("Constants  : offset \(DriveConstants.readOffset > 0 ? "+" : "")\(DriveConstants.readOffset), \(DriveConstants.ripperMode), C2 \(DriveConstants.useC2Pointers ? "on" : "off"), \(DriveConstants.retryCount) retries, read speed \(DriveConstants.readSpeed)")
+    let tracks = xld.readTracks(withSubchannel: false)
+    print("Disc       : \(tracks.count) tracks, \(TimeFormat.msf(xld.totalFrames))")
+    guard args.has("--cache") else { return 0 }
+    xld.close()
+    print("\nXLD drive cache analysis (reads the disc for about five minutes)...")
     let started = Date()
     let a = BinXLDDisc.analyzeCache(forDevice: device)
     print("Return code             : \(a.returnCode)")
-    print("Has cache               : \(a.hasCache ? "yes" : "no")")
     print("Cache size              : \(a.cacheSectors) sectors (\(a.cacheSectors * 2352 / 1024) KB)")
     print("Backseek flushes cache  : \(a.backseekFlushCapable == 1 ? "yes" : a.backseekFlushCapable == 0 ? "no" : "unknown")")
-    print("Took                    : \(Int(Date().timeIntervalSince(started))) s")
-    print("\n" + a.summary)
+    print("Took                    : \(Int(Date().timeIntervalSince(started))) s\n\n" + a.summary)
+    return 0
 }
 
-func ripCommand(_ args: Args) throws {
-    guard let offsetStr = args.options["--offset"], let offset = Int32(offsetStr) else {
-        throw CLIError("--offset <n> is required: the drive's read offset is not yet calibrated (PRD DR3).")
-    }
-    guard let outArg = args.options["--out"] else { throw CLIError("--out <folder> is required.") }
-    let outDir = URL(fileURLWithPath: outArg).standardizedFileURL.path
-    if outDir.hasPrefix("/Volumes/Roon") { throw CLIError("Refusing to write into the music library (\(outDir)).") }
-    let retries = Int32(args.options["--retries"] ?? "20") ?? 20
-    let fm = FileManager.default
-    try fm.createDirectory(atPath: outDir, withIntermediateDirectories: true)
-
-    let device = try resolveDevice(args)
-    let disc = try openDisc(device)
-    defer { disc.close(); remount(device) }
-
-    print("Used drive : \(disc.driveString)")
-    print("Media type : \(disc.mediaType)")
-    print("Device     : \(device)")
-    print("\nReading the table of contents, ISRCs and pregaps...")
-    let tracks = disc.readTracks(withSubchannel: true)
-    printTOC(tracks)
-    if let mcn = disc.mcn { print("MCN: \(mcn)") }
-
-    var wanted = Set(tracks.filter { $0.isAudio }.map { Int($0.number) })
-    if let list = args.options["--tracks"] {
-        wanted = Set(list.split(separator: ",").compactMap { Int($0) })
-    }
-
-    // AccurateRip, before the rip (XLDController -beginDecode: waits for it).
-    if !args.flags.contains("--no-accuraterip") {
-        let url = accurateRipURL(tracks: tracks, totalFrames: disc.totalFrames)
-        print("\nAccurateRip: \(url.lastPathComponent)")
-        let state = disc.loadAccurateRip(from: url, timeout: 30)
-        print("AccurateRip: " + ["network error", "no answer", "disc found", "disc not found"][Int(state)])
-    }
-
-    disc.prepareRip(withOffset: offset, retryCount: retries, checkInconsistency: true, trustARResult: true,
-                    logFileName: "rip.log", title: "Audio CD", artist: "Unknown Artist")
-    print("\nRipper mode: CDParanoia III 10.2 · offset \(offset) · max retries \(retries) · gaps appended to the previous track")
-
-    var failed: [Int] = []
-    var crcMismatch: [Int] = []
-    var decoded: [Int: UInt32] = [:]
-    let started = Date()
-    for (i, t) in tracks.enumerated() where t.isAudio && wanted.contains(Int(t.number)) {
-        // XLDController -beginDecode:, extraction mode 0.
-        var actualIndex = t.index
-        var actualLength = t.frames
-        if i == 0 && t.gap != 0 {
-            actualLength = t.index + t.frames   // hidden track one audio stays in track 1
-            actualIndex = 0
+func configCommand(_ args: Args) throws -> Int32 {
+    var c = Config.load()
+    var p = args.positional.makeIterator()
+    while let key = p.next() {
+        guard let v = p.next() else { throw CLIError("\(key) needs a value") }
+        switch key {
+        case "rip-location": c.ripLocation = try RipLocation.check(v).path
+        case "eject": c.ejectWhenDone = (v == "on" || v == "yes" || v == "true")
+        default: throw CLIError("Unknown setting \(key). Settings: rip-location, eject")
         }
-        if i < tracks.count - 1 { actualLength += tracks[i + 1].gap }
-
-        let path = (outDir as NSString).appendingPathComponent(String(format: "%02d.flac", t.number))
-        if fm.fileExists(atPath: path) { throw CLIError("\(path) already exists; Bin never overwrites.") }
-        let trackStart = Date()
-        var lastShown = -1
-        do {
-            try disc.ripTrack(t.number, index: actualIndex, length: actualLength, toFile: path, testMode: false,
-                              compressionLevel: 8, verifyEncoding: true) { fraction in
-                let pct = Int(fraction * 100)
-                if pct != lastShown {
-                    lastShown = pct
-                    FileHandle.standardError.write(String(format: "\rTrack %02d  %3d%%", t.number, pct).data(using: .utf8)!)
-                }
-            }
-        } catch {
-            FileHandle.standardError.write("\n".data(using: .utf8)!)
-            eprint("Track \(t.number): \(error.localizedDescription)")
-            failed.append(Int(t.number))
-            continue
-        }
-        FileHandle.standardError.write("\r".data(using: .utf8)!)
-        let r = disc.result(forTrack: t.number)
-        let d = decodedCRC32(of: path)
-        decoded[Int(t.number)] = d
-        if d != r.crc32 { crcMismatch.append(Int(t.number)) }
-        print(String(format: "Track %02d  %@  CRC32 %@  decoded %@  AR v1 %@ v2 %@  %@  errors %d  %.0fs",
-                     t.number, msf(actualLength), hex(r.crc32), d.map(hex) ?? "????????",
-                     hex(r.accurateRipV1), hex(r.accurateRipV2), r.accurateRipStatusName,
-                     r.readErrors + r.skipped, Date().timeIntervalSince(trackStart)))
+        try c.save()
     }
+    print("rip-location : \(c.effectiveRipLocation)\(c.ripLocation == nil ? " (default)" : "")")
+    print("eject        : \(c.effectiveEject ? "on" : "off")")
+    print("(stored in \(Config.defaultFile.path))")
+    return 0
+}
 
-    disc.saveLog()
-    print("\nLog: \((outDir as NSString).appendingPathComponent("rip.log"))")
-    print("Took \(Int(Date().timeIntervalSince(started))) s")
-    if !crcMismatch.isEmpty { eprint("Decoded FLAC does not match the CRC of the audio read on tracks \(crcMismatch).") }
-    if !failed.isEmpty || !crcMismatch.isEmpty { exit(1) }
+func unfinishedCommand(_ args: Args) throws -> Int32 {
+    let root = try ripLocation(args, Config.load())
+    let list = WorkingFolder.unfinished(in: root)
+    if list.isEmpty { print("No unfinished rips in \(root.path)."); return 0 }
+    for u in list {
+        print(u.path)
+        if args.has("--remove") { try FileManager.default.trashItem(at: u, resultingItemURL: nil); print("  moved to the Trash") }
+    }
+    if !args.has("--remove") { print("Resuming isn't built yet; `bin unfinished --remove` moves these to the Trash.") }
+    return 0
 }
 
 do {
     let args = try Args(CommandLine.arguments)
+    let status: Int32
     switch args.command {
-    case "drive": try driveCommand(args)
-    case "rip": try ripCommand(args)
+    case "rip": status = try ripCommand(args)
+    case "rerip": status = try reripCommand(args)
+    case "lookup": status = try lookupCommand(args)
+    case "drive": status = try driveCommand(args)
+    case "config": status = try configCommand(args)
+    case "unfinished": status = try unfinishedCommand(args)
     default: throw CLIError(Args.usage)
     }
+    exit(status)
 } catch {
     eprint("bin: \(error)")
     exit(2)
