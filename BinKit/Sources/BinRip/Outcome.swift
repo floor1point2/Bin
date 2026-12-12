@@ -60,6 +60,7 @@ public struct TrackFacts: Equatable, Sendable {
 public struct Verdict: Equatable, Sendable {
     public var outcome: Outcome
     public var reasons: [String]
+    public init(outcome: Outcome, reasons: [String]) { self.outcome = outcome; self.reasons = reasons }
 }
 
 public enum Outcomes {

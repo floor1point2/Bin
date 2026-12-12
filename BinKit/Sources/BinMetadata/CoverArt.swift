@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 public enum CoverArt {
     public static let maxLongSide = 3000
 
-    public struct Result {
+    public struct Result: Sendable {
         public var jpeg: Data
         public var width: Int
         public var height: Int

@@ -87,6 +87,13 @@ public struct ReleaseCandidate: Equatable, Sendable {
     public var mediumCount: Int
     public var format: String
 
+    public init(id: String, title: String, artist: String, date: String, country: String, label: String,
+                catalogNumber: String, barcode: String, disambiguation: String, mediumCount: Int, format: String) {
+        self.id = id; self.title = title; self.artist = artist; self.date = date; self.country = country
+        self.label = label; self.catalogNumber = catalogNumber; self.barcode = barcode
+        self.disambiguation = disambiguation; self.mediumCount = mediumCount; self.format = format
+    }
+
     public var summary: String {
         var parts: [String] = []
         parts.append("\(artist) - \(title)")

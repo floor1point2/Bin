@@ -71,6 +71,9 @@ public struct TrackReport: Sendable {
     public var facts: TrackFacts
     public var verdict: Verdict
     public var accurateRipText: String
+    public init(number: Int, fileName: String, facts: TrackFacts, verdict: Verdict, accurateRipText: String) {
+        self.number = number; self.fileName = fileName; self.facts = facts; self.verdict = verdict; self.accurateRipText = accurateRipText
+    }
 }
 
 public struct RipReport: Sendable {
@@ -81,6 +84,7 @@ public struct RipReport: Sendable {
     public var album: Outcome = .suspect
     public var cancelled = false
     public var notes: [String] = []
+    public init() {}
 }
 
 enum FLACFile {
