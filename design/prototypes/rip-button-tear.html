@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bin prototype: the Rip button, tear refined</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=VT323&display=swap">
+<style>
+@font-face { font-family: Silkscreen; src: url("../../Bin/Resources/Fonts/Silkscreen-Regular.ttf"); }
+@font-face { font-family: VT323; src: url("../../Bin/Resources/Fonts/VT323-Regular.ttf"); }
+:root { --canvas:#0A0A0A; --bar:#050505; --raised:#121212; --hair:#1A1A1A; --edge:#2B2B2B; --dim:#7D7D7D; --soft:#B0B0B0; --bright:#F0F0F0; --accent:#FCCD03; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--soft); font: 13px/1.5 -apple-system, "SF Pro Text", system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 36px 28px 48px; }
+h1 { margin: 0 0 6px; font: 400 16px Silkscreen, monospace; letter-spacing: .03em; color: var(--bright); }
+h2 { margin: 0; font: 400 11px Silkscreen, monospace; letter-spacing: .06em; color: var(--bright); }
+p { margin: 0; }
+.lede { color: var(--dim); margin-bottom: 28px; max-width: 640px; }
+.row { display: grid; grid-template-columns: 300px 1fr; gap: 28px; align-items: center; padding: 22px 0; border-top: 1px solid var(--hair); }
+.stage { height: 96px; background: var(--bar); border: 1px solid var(--hair); display: flex; align-items: center; justify-content: flex-end; padding: 0 22px; }
+.tele { font: 16px VT323, monospace; color: var(--dim); margin-right: auto; white-space: nowrap; }
+.notes { display: flex; flex-direction: column; gap: 8px; }
+.notes dl { margin: 0; display: grid; grid-template-columns: 56px 1fr; gap: 3px 10px; }
+.notes dt { font: 16px VT323, monospace; color: var(--dim); text-transform: uppercase; }
+.notes dd { margin: 0; }
+.tag { font: 400 9px Silkscreen, monospace; color: #000; background: var(--accent); padding: 2px 5px; margin-left: 8px; vertical-align: 1px; }
+
+/* 76 x 32, as in the app. The yellow is two halves cut along a stepped seam; a strip of the bar's
+   colour along the seam is the tear itself, and it grows from the top edge. */
+.rip { position: relative; width: 76px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: transparent; color: #000;
+  font: 600 12px -apple-system, "SF Pro Text", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.rip:focus-visible { outline: 2px solid var(--bright); outline-offset: 3px; }
+.half, .cancel { position: absolute; inset: 0; border-radius: 16px; display: flex; align-items: center; justify-content: center; }
+.half { background: var(--accent); }
+.half.l { clip-path: var(--left); }
+.half.r { clip-path: var(--right); }
+.tear { position: absolute; left: 0; top: 0; width: 76px; height: 0; overflow: hidden; pointer-events: none; }
+.tear i { position: absolute; left: 0; top: 0; width: 76px; height: 32px; background: var(--bar); clip-path: var(--gap); }
+.crumb { position: absolute; width: 2px; height: 2px; background: var(--accent); display: none; }
+
+/* Hover: the tear starts, 10 pixels deep, in three steps. */
+.rip:is(:hover, .is-hover) .tear { animation: start .12s steps(3, end) 1 both; }
+@keyframes start { from { height: 0; } to { height: 10px; } }
+/* Press: it runs to the bottom and the halves slip. */
+.rip:is(:active, .is-press) .tear { animation: run .09s steps(4, end) 1 both; }
+@keyframes run { from { height: 10px; } to { height: 32px; } }
+.rip:is(:active, .is-press) .l { transform: translate(-1px, 1px); }
+.rip:is(:active, .is-press) .r { transform: translate(1px, -1px); }
+/* Release: the halves part in three jumps, then the button is Cancel. No fades. */
+.rip.fire .tear { animation: none; height: 32px; }
+.rip.fire .l { animation: partl .16s steps(3, end) 1 both; }
+.rip.fire .r { animation: partr .16s steps(3, end) 1 both; }
+@keyframes partl { from { transform: translate(-1px, 1px); } to { transform: translate(-7px, 2px); } }
+@keyframes partr { from { transform: translate(1px, -1px); } to { transform: translate(7px, -2px); } }
+.rip.fire .crumb { display: block; animation: fall .24s steps(5, end) 1 both; }
+@keyframes fall { to { transform: translate(var(--dx), 16px); } }
+
+.cancel { display: none; background: var(--raised); color: var(--bright); box-shadow: inset 0 0 0 1px var(--edge); }
+.rip.ripping { pointer-events: none; }
+.rip.ripping .cancel { display: flex; }
+.rip.ripping :is(.half, .tear, .crumb) { display: none; }
+
+/* The first version of C, for comparison. */
+.old .tear { display: none; }
+.old .r { display: none; }
+.old .l { clip-path: none; }
+.old:is(:hover, :active, .fire, .is-hover, .is-press) .r { display: flex; }
+.old:is(:hover, :active, .fire, .is-hover, .is-press) .l { clip-path: var(--left); }
+.old:is(:hover, .is-hover) .l { transform: translateX(-1px); }
+.old:is(:active, .is-press) .l { transform: translate(-2px, 1px); }
+.old.fire .l, .old.fire .r { animation-duration: .2s; }
+
+@media (prefers-reduced-motion: reduce) { .rip * { animation: none !important; } .rip:is(:hover, .is-hover) .tear { height: 10px; } .rip:is(:active, .is-press) .tear { height: 32px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>THE RIP BUTTON · TEAR, REFINED</h1>
+<p class="lede">Hover starts the tear at the top edge. Pressing runs it to the bottom and the halves slip. Letting go parts them, and the button becomes Cancel. Hold the press to look at the seam.</p>
+<div id="rows"></div>
+</main>
+<script>
+// Each seam is a list of [x, y] corners from the top edge to the bottom, on the 76 x 32 button.
+const jag = [[39,0],[39,4],[37,4],[37,9],[40,9],[40,14],[36,14],[36,19],[39,19],[39,24],[37,24],[37,28],[38,28],[38,32]];
+const stair = []; for (let i = 0; i <= 8; i++) { stair.push([46 - 2*i, 4*i]); if (i < 8) stair.push([46 - 2*i, 4*i + 4]); }
+const coarse = [[40,0],[40,8],[36,8],[36,16],[41,16],[41,24],[36,24],[36,32]];
+const px = pts => 'polygon(' + pts.map(([x, y]) => x + 'px ' + y + 'px').join(', ') + ')';
+const variants = [
+  { id: 'c1', name: 'C1 · STARTED TEAR', tag: true, seam: jag, crumbs: 0,
+    notes: ['A notch opens at the top edge and stops a third of the way down, as if someone had started it.', 'The tear runs to the bottom in four steps; the halves slip one pixel each way.', 'The halves jump apart and are gone. Finer seam than before, and nothing fades.'] },
+  { id: 'c2', name: 'C2 · TICKET', seam: stair, crumbs: 0,
+    notes: ['The same notch, on a diagonal staircase.', 'The tear runs down the stairs, between the R and the P.', 'Parts like a ticket stub. Calmer and more regular than C1.'] },
+  { id: 'c3', name: 'C3 · CRUMBS', seam: jag, crumbs: 3,
+    notes: ['As C1.', 'As C1.', 'As C1, and three single pixels of yellow drop out of the seam.'] },
+  { id: 'c0', name: 'C · AS IT WAS', seam: coarse, old: true, crumbs: 0,
+    notes: ['The whole seam appears at once.', 'The halves slip.', 'The halves drift apart and fade.'] },
+];
+const rows = document.getElementById('rows');
+const state = new URLSearchParams(location.search).get('state'); // hover | press | fire, for screenshots
+for (const v of variants) {
+  const left = px([[0,0], ...v.seam, [0,32]]), right = px([[76,0], ...v.seam, [76,32]]);
+  const gap = px([...v.seam, ...v.seam.slice().reverse().map(([x, y]) => [x + 2, y])]);
+  const crumbs = Array.from({ length: v.crumbs }, (_, i) => `<span class="crumb" style="left:${37 + i*2}px; top:${8 + i*7}px; --dx:${[-3, 2, -1][i]}px"></span>`).join('');
+  const s = document.createElement('section'); s.className = 'row';
+  s.innerHTML = `<div class="stage"><span class="tele">12 TRACKS · 33:43</span>
+    <button class="rip ${v.old ? 'old' : ''}" type="button" style="--left:${left}; --right:${right}; --gap:${gap}">
+      <span class="half l">Rip</span><span class="half r" aria-hidden="true">Rip</span><span class="tear"><i></i></span>${crumbs}<span class="cancel">Cancel</span></button></div>
+    <div class="notes"><h2>${v.name}${v.tag ? ' <span class="tag">RECOMMENDED</span>' : ''}</h2>
+    <dl><dt>Hover</dt><dd>${v.notes[0]}</dd><dt>Press</dt><dd>${v.notes[1]}</dd><dt>Release</dt><dd>${v.notes[2]}</dd></dl></div>`;
+  rows.append(s);
+  const b = s.querySelector('.rip');
+  if (state === 'fire') b.classList.add('fire'); else if (state) b.classList.add('is-' + state);
+  b.addEventListener('click', () => {
+    if (b.classList.contains('fire')) return;
+    b.classList.add('fire');
+    setTimeout(() => b.classList.add('ripping'), 240);
+    setTimeout(() => b.classList.remove('fire', 'ripping'), 1900);
+  });
+}
+</script>
+</body>
+</html>

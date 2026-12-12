@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bin prototype: the Rip button</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=VT323&display=swap">
+<style>
+@font-face { font-family: Silkscreen; src: url("../../Bin/Resources/Fonts/Silkscreen-Regular.ttf"); }
+@font-face { font-family: VT323; src: url("../../Bin/Resources/Fonts/VT323-Regular.ttf"); }
+:root { --canvas:#0A0A0A; --bar:#050505; --raised:#121212; --hair:#1A1A1A; --edge:#2B2B2B; --dim:#7D7D7D; --soft:#B0B0B0; --bright:#F0F0F0; --accent:#FCCD03; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--soft); font: 13px/1.5 -apple-system, "SF Pro Text", system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 36px 28px 48px; }
+h1 { margin: 0 0 6px; font: 400 16px Silkscreen, monospace; letter-spacing: .03em; color: var(--bright); }
+h2 { margin: 0; font: 400 11px Silkscreen, monospace; letter-spacing: .06em; color: var(--bright); }
+p { margin: 0; }
+.lede { color: var(--dim); margin-bottom: 28px; max-width: 620px; }
+.row { display: grid; grid-template-columns: 300px 1fr; gap: 28px; align-items: center; padding: 22px 0; border-top: 1px solid var(--hair); }
+.stage { height: 96px; background: var(--bar); border: 1px solid var(--hair); display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 22px; }
+.tele { font: 16px VT323, monospace; color: var(--dim); margin-right: auto; white-space: nowrap; }
+.notes { display: flex; flex-direction: column; gap: 8px; }
+.notes dl { margin: 0; display: grid; grid-template-columns: 56px 1fr; gap: 3px 10px; }
+.notes dt { font: 16px VT323, monospace; color: var(--dim); text-transform: uppercase; }
+.notes dd { margin: 0; }
+.tag { font: 400 9px Silkscreen, monospace; color: #000; background: var(--accent); padding: 2px 5px; margin-left: 8px; vertical-align: 1px; }
+
+/* The button as the app has it: 32 high, yellow capsule, black SF caps tracked 8%. */
+.rip { position: relative; width: 76px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: var(--accent); color: #000;
+  font: 600 12px -apple-system, "SF Pro Text", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.rip:focus-visible { outline: 2px solid var(--bright); outline-offset: 3px; }
+.rip .lab { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.rip .cancel { display: none; }
+.rip.ripping { background: var(--raised); color: var(--bright); box-shadow: inset 0 0 0 1px var(--edge); pointer-events: none; }
+.rip.ripping .go, .rip.ripping .fx { display: none; }
+.rip.ripping .cancel { display: flex; }
+
+/* A · Read head. Hover: five cells cross the button once, in steps. Press: inverts. Release: fills with cells. */
+.a { overflow: hidden; }
+.a .fx { position: absolute; top: 11px; left: 0; width: 28px; height: 10px; opacity: 0;
+  background: repeating-linear-gradient(90deg, rgba(0,0,0,.26) 0 4px, transparent 4px 6px); }
+.a:hover .fx { animation: head .28s steps(13, end) 1; }
+@keyframes head { from { opacity: 1; transform: translateX(-28px); } to { opacity: 1; transform: translateX(78px); } }
+.a:active, .b:active { background: var(--canvas); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); transform: translateY(1px); }
+.a:active .fx { display: none; }
+.a.fire { background: var(--canvas); box-shadow: inset 0 0 0 1px var(--accent); color: transparent; }
+.a.fire::after { content: ""; position: absolute; top: 11px; left: 11px; width: 54px; height: 10px;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 6px); animation: fill .22s steps(9, end) 1 both; }
+@keyframes fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* B · Pixel snap. Hover: the label drops from chrome type into pixel type. Press: inverts. Release: two blinks. */
+.b:hover .go, .b:active .go, .b.fire .go { font: 400 13px Silkscreen, monospace; letter-spacing: .1em; padding-bottom: 1px; }
+.b.fire { background: var(--canvas); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.b.fire .go { animation: blink .22s steps(1, end) 1; }
+@keyframes blink { 0%, 50% { opacity: 0; } 25%, 75%, 100% { opacity: 1; } }
+
+/* C · Tear. Hover: a stepped seam shows down the middle. Press: the halves slip. Release: they part. */
+.c { background: transparent; }
+.c .half { position: absolute; inset: 0; border-radius: 16px; background: var(--accent); display: flex; align-items: center; justify-content: center; }
+.c .r { display: none; clip-path: polygon(53% 0, 100% 0, 100% 100%, 47% 100%, 47% 75%, 54% 75%, 54% 50%, 48% 50%, 48% 25%, 53% 25%); }
+.c:hover .r, .c:active .r, .c.fire .r { display: flex; }
+.c:hover .l, .c:active .l, .c.fire .l { clip-path: polygon(0 0, 53% 0, 53% 25%, 48% 25%, 48% 50%, 54% 50%, 54% 75%, 47% 75%, 47% 100%, 0 100%); }
+.c:hover .l { transform: translateX(-1px); }
+.c:active .l { transform: translate(-2px, 1px); }
+.c:active .r { transform: translate(1px, -1px); }
+.c.fire .l { animation: partl .2s steps(4, end) 1 both; }
+.c.fire .r { animation: partr .2s steps(4, end) 1 both; }
+@keyframes partl { to { transform: translate(-8px, 2px); opacity: 0; } }
+@keyframes partr { to { transform: translate(8px, -2px); opacity: 0; } }
+.c.ripping .half { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .rip .fx, .rip::after, .rip .half, .rip .go { animation: none !important; transform: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<h1>THE RIP BUTTON</h1>
+<p class="lede">Three candidates at the app's real size. Move over each one, press and hold, then let go. After a release the button becomes Cancel for a moment, as it does in the app, then resets. Every effect plays once per hover and moves in whole pixels.</p>
+
+<section class="row">
+  <div class="stage"><span class="tele">12 TRACKS · 33:43</span>
+    <button class="rip a" type="button"><span class="fx"></span><span class="lab go">Rip</span><span class="lab cancel">Cancel</span></button></div>
+  <div class="notes"><h2>A · READ HEAD <span class="tag">RECOMMENDED</span></h2>
+    <dl><dt>Hover</dt><dd>Five cells cross the button once, like a read passing under the laser.</dd>
+    <dt>Press</dt><dd>The capsule inverts: black, yellow outline and label, down one pixel.</dd>
+    <dt>Release</dt><dd>It fills with nine cells, left to right, then hands over to the instrument's cell row.</dd></dl></div>
+</section>
+
+<section class="row">
+  <div class="stage"><span class="tele">12 TRACKS · 33:43</span>
+    <button class="rip b" type="button"><span class="lab go">Rip</span><span class="lab cancel">Cancel</span></button></div>
+  <div class="notes"><h2>B · PIXEL SNAP</h2>
+    <dl><dt>Hover</dt><dd>The label drops from the chrome typeface into Silkscreen in one frame.</dd>
+    <dt>Press</dt><dd>The same inversion as A.</dd>
+    <dt>Release</dt><dd>The pixel label blinks twice.</dd></dl></div>
+</section>
+
+<section class="row">
+  <div class="stage"><span class="tele">12 TRACKS · 33:43</span>
+    <button class="rip c" type="button"><span class="half l"><span class="go">Rip</span></span><span class="half r" aria-hidden="true"><span class="go">Rip</span></span><span class="lab cancel">Cancel</span></button></div>
+  <div class="notes"><h2>C · TEAR</h2>
+    <dl><dt>Hover</dt><dd>A stepped seam opens down the middle, one pixel wide.</dd>
+    <dt>Press</dt><dd>The two halves slip against each other.</dd>
+    <dt>Release</dt><dd>They part and the button is torn in two.</dd></dl></div>
+</section>
+</main>
+<script>
+document.querySelectorAll('.rip').forEach(b => b.addEventListener('click', () => {
+  if (b.classList.contains('fire')) return;
+  b.classList.add('fire');
+  setTimeout(() => b.classList.add('ripping'), 260);
+  setTimeout(() => b.classList.remove('fire', 'ripping'), 1900);
+}));
+// ?state=hover|press|fire shows a fixed state, for screenshots.
+const s = new URLSearchParams(location.search).get('state');
+if (s === 'fire') document.querySelectorAll('.rip').forEach(b => b.classList.add('fire'));
+</script>
+</body>
+</html>
