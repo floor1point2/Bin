@@ -129,6 +129,10 @@ codesign --verify --deep --strict "$APP"
 SIGNED=$(codesign -dvv "$APP" 2>&1)   # -vv: the authorities (-v shows none)
 grep -E "^Authority=Developer ID|^TeamIdentifier|runtime" <<<"$SIGNED" || true
 grep -q "^Authority=Developer ID Application" <<<"$SIGNED" || { echo "Not signed with Developer ID: stopping." >&2; exit 1; }
+# Everything it loads is the system's or inside the app: anything else (a Homebrew dylib) fails to load under the
+# hardened runtime, and isn't on other Macs (0.0.1, 2026-12-12).
+outside=$(otool -L "$APP/Contents/MacOS/Bin" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/|/usr/lib/|@rpath/)' || true)
+[[ -z $outside ]] || { echo "Bin links libraries outside the app and the system: $outside" >&2; exit 1; }
 [[ $(/usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$APP/Contents/Info.plist") == "$SITE/appcast.xml" ]] \
   || { echo "The app's SUFeedURL isn't $SITE/appcast.xml: stopping." >&2; exit 1; }
 

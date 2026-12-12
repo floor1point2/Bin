@@ -7,8 +7,11 @@
 // files are compiled as they were written: Objective-C with manual
 // retain/release (no ARC), with XLD's prefix header forced in (CR1).
 //
-// libFLAC comes from Homebrew for the V1/V2 spikes only; the PRD (T7) builds
-// it from source later.
+// libFLAC (and libogg, which it uses) come from Homebrew's static libraries,
+// linked into the binary rather than loaded from /opt/homebrew: a dylib there
+// isn't signed by the team, so the hardened runtime a Developer ID release needs
+// refuses it, and other Macs don't have it (2026-12-12). The PRD (T7) builds
+// libFLAC from source later.
 
 import PackageDescription
 import Foundation
@@ -16,6 +19,7 @@ import Foundation
 let packageDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let xldCore = "\(packageDir)/Sources/XLDCore"
 let homebrew = "/opt/homebrew"
+let staticFLAC = ["\(homebrew)/opt/flac/lib/libFLAC.a", "\(homebrew)/opt/libogg/lib/libogg.a"]
 
 let package = Package(
     name: "BinKit",
@@ -79,8 +83,7 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("Cocoa"),
-                .linkedLibrary("FLAC"),
-                .unsafeFlags(["-L\(homebrew)/lib"]),
+                .unsafeFlags(staticFLAC),
             ]
         ),
         // Bin's own libFLAC calls: tags, and decoding to prove a file (RP13).
@@ -89,7 +92,7 @@ let package = Package(
             path: "Sources/BinFLAC",
             publicHeadersPath: "include",
             cSettings: [.unsafeFlags(["-I\(homebrew)/include"])],
-            linkerSettings: [.linkedLibrary("FLAC"), .unsafeFlags(["-L\(homebrew)/lib"])]
+            linkerSettings: [.unsafeFlags(staticFLAC)]
         ),
         // Every naming rule, in one place (OUT3-OUT12).
         .target(name: "BinNaming", path: "Sources/BinNaming"),
