@@ -103,8 +103,9 @@ struct PixelCells: View {
         }
         .frame(height: 10)
         .accessibilityElement()
-        .accessibilityLabel(label)
-        .accessibilityValue(spokenValue)
+        // The value goes in the label: SwiftUI drops a separate value from these cells, and from a row combined
+        // around them (checked through the accessibility API, 2026-12-11).
+        .accessibilityLabel(spokenValue.isEmpty ? label : "\(label): \(spokenValue)")
         .accessibilityAddTraits(.updatesFrequently)
     }
 }

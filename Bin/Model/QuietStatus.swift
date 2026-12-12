@@ -12,7 +12,13 @@ final class QuietStatus {
     private var authorized = false
 
     init() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error { NSLog("Bin: notifications not allowed: %@", "\(error)") }
+            #if DEBUG
+            UNUserNotificationCenter.current().getNotificationSettings { s in
+                NSLog("Bin: notifications granted=%d status=%d alert=%d", granted ? 1 : 0, s.authorizationStatus.rawValue, s.alertSetting.rawValue)
+            }
+            #endif
             DispatchQueue.main.async { MainActor.assumeIsolated { self.authorized = granted } }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in

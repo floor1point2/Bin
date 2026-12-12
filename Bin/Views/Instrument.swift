@@ -53,7 +53,10 @@ struct Instrument: View {
 
     private var spokenProgress: String {
         guard model.screen == .ripping || model.screen == .done, model.map.total > 0 else { return "nothing read" }
-        return "\(Int(Double(model.map.done) / Double(model.map.total) * 100)) percent"
+        var s = "\(Int(Double(model.map.done) / Double(model.map.total) * 100)) percent"
+        if model.map.reReadCount > 0 { s += ", \(model.map.reReadCount) re-read\(model.map.reReadCount == 1 ? "" : "s")" }
+        if model.map.failureCount > 0 { s += ", \(model.map.failureCount) failed sector\(model.map.failureCount == 1 ? "" : "s")" }
+        return s
     }
 
     // MARK: The line
@@ -109,8 +112,7 @@ struct Instrument: View {
             RipToChip(path: abbreviated(model.ripLocation)) { model.chooseRipLocation() }
         case .reading, .ready:
             RipToChip(path: abbreviated(model.ripLocation)) { model.chooseRipLocation() }
-            Button("Rip") { model.rip() }
-                .buttonStyle(CapsuleButtonStyle(prominent: true))
+            RipButton { model.rip() }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.canRip)
                 .help("Rip the disc (Return)")
