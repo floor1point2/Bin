@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Bin · secure, verified FLAC from one CD drive</title>
+<meta name="description" content="A native macOS CD ripper: secure, verified, maximum-compression FLAC from one Apple USB SuperDrive.">
+<link rel="icon" href="favicon.png" type="image/png">
+<style>
+  @font-face { font-family: Silkscreen; src: url(fonts/Silkscreen-Regular.ttf) format("truetype"); font-display: swap; }
+  @font-face { font-family: VT323; src: url(fonts/VT323-Regular.ttf) format("truetype"); font-display: swap; }
+  :root {
+    --canvas: #0a0a0a; --bar: #050505; --raised: #121212; --hairline: #1a1a1a; --border: #2b2b2b;
+    --dim: #7d7d7d; --secondary: #8e8e8e; --soft: #b0b0b0; --bright: #f0f0f0;
+    --accent: #fccd03; --failure: #b35c5c;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--canvas); color-scheme: dark; }
+  body { margin: 0; color: var(--bright); font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .label { font-family: Silkscreen, ui-monospace, monospace; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  .term { font-family: VT323, ui-monospace, monospace; font-size: 22px; letter-spacing: .02em; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+
+  header { border-bottom: 1px solid var(--hairline); background: var(--bar); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  header .mark { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: Silkscreen, monospace; font-size: 14px; letter-spacing: .2em; }
+  header .mark img { width: 24px; height: 24px; }
+  header .status { color: var(--soft); }
+  header .status::before { content: ""; display: inline-block; width: 8px; height: 8px; background: var(--accent); margin-right: 10px; vertical-align: 2px; }
+
+  .hero { padding: 88px 0 56px; display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: end; }
+  .hero h1 { margin: 0 0 18px; font-family: Silkscreen, monospace; font-weight: normal; font-size: clamp(56px, 9vw, 104px); line-height: .9; letter-spacing: .04em; }
+  .hero p { margin: 0; max-width: 34em; font-size: 21px; color: var(--soft); }
+  .hero p strong { color: var(--bright); font-weight: 500; }
+  .download { text-align: right; }
+  .button { display: inline-block; padding: 14px 30px; border-radius: 999px; background: var(--accent); color: #0a0a0a; text-decoration: none; font-family: Silkscreen, monospace; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; }
+  .button[aria-disabled="true"] { background: transparent; color: var(--dim); border: 1px solid var(--border); pointer-events: none; }
+  .download .meta { margin-top: 12px; color: var(--secondary); }
+
+  .window { margin: 0 0 96px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: 0 40px 120px rgba(0,0,0,.6); }
+  .window img { display: block; width: 100%; height: auto; }
+
+  section { padding: 0 0 88px; }
+  section h2 { margin: 0 0 28px; display: flex; gap: 14px; align-items: baseline; font-weight: normal; }
+  section h2 .n { color: var(--accent); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
+  .card { background: var(--canvas); padding: 26px 24px 28px; }
+  .card h3 { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
+  .card p { margin: 0; color: var(--secondary); font-size: 15px; }
+
+  .cells { display: flex; gap: 3px; margin-bottom: 18px; }
+  .cells i { width: 5px; height: 16px; background: var(--accent); }
+  .cells i.re { background: var(--dim); }
+
+  table.spec { width: 100%; border-collapse: collapse; }
+  .spec th, .spec td { text-align: left; padding: 12px 0; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+  .spec th { width: 34%; font-weight: normal; }
+  .spec td { color: var(--soft); }
+  .spec td .term { color: var(--bright); }
+
+  footer { border-top: 1px solid var(--hairline); padding: 28px 0 40px; color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  footer a { color: var(--secondary); }
+
+  @media (max-width: 760px) {
+    .hero { grid-template-columns: 1fr; padding-top: 56px; gap: 32px; }
+    .download { text-align: left; }
+    .spec th { width: 42%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="mark" href="/"><img src="icon.png" alt="">BIN</a>
+    <span class="label status">Apple SuperDrive 2.03</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <div>
+      <h1>BIN</h1>
+      <p><strong>A CD ripper for the Mac that does one thing:</strong> secure, verified FLAC from one specific drive. Insert a disc and get an album folder with tags, a cover, a cue sheet and a log. There are no formats to choose and no ripping settings.</p>
+    </div>
+    <div class="download">
+      <a class="button" id="download" aria-disabled="true" href="downloads/Bin.zip">No release yet</a>
+      <div class="meta term" id="release">macOS 27 · Apple silicon</div>
+    </div>
+  </div>
+
+  <div class="window"><img src="window.jpg" width="1840" height="1320" alt="Bin's window after a rip: twelve tracks, each read fully and marked Accurate with confidence 3, and the album's details beside them."></div>
+
+  <section>
+    <h2><span class="label n">01</span><span class="label">What it does</span></h2>
+    <div class="cards">
+      <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>One output</h3><p>FLAC at maximum compression, one file per track, with a cue sheet and a rip log beside them.</p></div>
+      <div class="card"><div class="cells"><i></i><i></i><i></i><i class="re"></i><i class="re"></i><i></i><i></i><i></i></div><h3>Secure rips</h3><p>Every sector is read with cdparanoia and re-read on error. Tracks that needed re-reads are shown as they happen.</p></div>
+      <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>Verified</h3><p>Each track is checked against AccurateRip. A track that doesn't match is marked Suspect and can be ripped again on its own.</p></div>
+      <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>One drive</h3><p>The drive's read offset and cache behaviour are measured once and built in. On any other drive, Bin refuses to rip.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="label n">02</span><span class="label">How it's built</span></h2>
+    <div class="cards">
+      <div class="card"><h3>XLD's ripping core</h3><p>The drive backend, secure ripper, AccurateRip checks and log come from X Lossless Decoder by tmkk, source revision r663, unchanged in what they do.</p></div>
+      <div class="card"><h3>Bit for bit</h3><p>A test disc ripped in Bin and in stock XLD on the same drive gave identical audio on all 12 tracks, by CRC and by decoded bytes.</p></div>
+      <div class="card"><h3>Tagged from MusicBrainz</h3><p>Artist, album, edition, track titles, ISRCs and MusicBrainz IDs are written as Vorbis comments, and the cover is saved with the album.</p></div>
+      <div class="card"><h3>A native app</h3><p>Swift and SwiftUI around the C and Objective-C core. One window, dark, with a menu for each action and a keyboard shortcut for most.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="label n">03</span><span class="label">Specifications</span></h2>
+    <table class="spec">
+      <tr><th class="label">Output</th><td><span class="term">FLAC level 8</span>, one file per track, cue sheet, log, Cover.jpg</td></tr>
+      <tr><th class="label">Drive</th><td>Apple USB SuperDrive, firmware <span class="term">2.03</span>, read offset <span class="term">+6</span></td></tr>
+      <tr><th class="label">Ripping engine</th><td>X Lossless Decoder core <span class="term">r663</span>, CDParanoia III 10.2</td></tr>
+      <tr><th class="label">Verification</th><td>AccurateRip v1 and v2</td></tr>
+      <tr><th class="label">Metadata</th><td>MusicBrainz, Cover Art Archive</td></tr>
+      <tr><th class="label">Updates</th><td>Signed, through Sparkle, checked once a day</td></tr>
+      <tr><th class="label">Requires</th><td>macOS <span class="term">27</span> or later, Apple silicon</td></tr>
+    </table>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Bin is a Floor 1.2 tool, made for one drive and one music library.</span>
+    <span>Ripping core: <a href="https://tmkk.undo.jp/xld/index_e.html">XLD</a> by tmkk · <a href="https://xiph.org/paranoia/">cdparanoia</a> · <a href="https://xiph.org/flac/">FLAC</a> · <a href="http://www.accuraterip.com/">AccurateRip</a></span>
+  </div>
+</footer>
+
+<script>
+  // The Download button and the release line come from the update feed: before the first release they stay off.
+  fetch("appcast.xml", { cache: "no-cache" })
+    .then(r => r.ok ? r.text() : Promise.reject())
+    .then(text => {
+      const xml = new DOMParser().parseFromString(text, "application/xml");
+      const item = xml.querySelector("item");
+      if (!item) return;
+      const version = item.getElementsByTagName("sparkle:shortVersionString")[0]?.textContent;
+      const enclosure = item.querySelector("enclosure");
+      const size = Number(enclosure?.getAttribute("length") || 0);
+      const date = new Date(item.querySelector("pubDate")?.textContent || "");
+      const button = document.getElementById("download");
+      button.removeAttribute("aria-disabled");
+      button.textContent = "Download";
+      const parts = ["Version " + version];
+      if (!isNaN(date)) parts.push(date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }));
+      if (size) parts.push((size / 1048576).toFixed(1) + " MB");
+      parts.push("macOS 27 · Apple silicon");
+      document.getElementById("release").textContent = parts.join(" · ");
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>
