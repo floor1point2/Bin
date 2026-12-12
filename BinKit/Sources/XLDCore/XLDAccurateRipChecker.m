@@ -9,10 +9,8 @@
 
 #import <sys/time.h>
 #import "XLDAccurateRipChecker.h"
-#import "XLDecoderCenter.h"
 #import "XLDDecoder.h"
 #import "XLDTrack.h"
-#import "XLDController.h"
 #import "XLDAccurateRipDB.h"
 
 static NSString *framesToMSFStr(xldoffset_t frames, int samplerate)
