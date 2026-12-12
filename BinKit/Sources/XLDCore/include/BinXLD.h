@@ -36,6 +36,20 @@ extern NSString * const BinXLDKeyTotalDiscs;
 extern NSString * const BinXLDKeyCompilation;
 extern NSString * const BinXLDKeyCatalog;
 
+/// Where a read has got to, after each block XLD reads (8,192 samples).
+/// The counts are read from XLD's own statistics for the track
+/// (cddaRipResult), counted from the start of this call; reading them
+/// changes nothing in how XLD reads (CR3).
+typedef struct {
+    int64_t done;       // samples read so far
+    int64_t total;      // samples to read
+    /// Sectors cdparanoia had to read again or correct: read errors it
+    /// retried, jitter, drift, dropped and duplicated bytes.
+    int reReads;
+    /// Sectors it gave up on (skipped) or couldn't make consistent.
+    int failures;
+} BinXLDReadProgress;
+
 /// One track of the disc's table of contents, after pregap detection.
 /// Frame counts are in samples (588 per sector), as XLD counts them.
 @interface BinXLDTrack : NSObject
@@ -158,7 +172,7 @@ extern NSString * const BinXLDKeyCatalog;
        testMode:(BOOL)testMode
 compressionLevel:(int)compressionLevel
   verifyEncoding:(BOOL)verifyEncoding
-        progress:(nullable void (^)(double fraction))progress
+        progress:(nullable void (^)(BinXLDReadProgress progress))progress
            error:(NSError **)error;
 
 - (BinXLDTrackResult *)resultForTrack:(int)track;

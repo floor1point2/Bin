@@ -180,10 +180,7 @@ func applyOverrides(_ a: inout AlbumMetadata, _ args: Args) throws {
     for i in a.tracks.indices where a.tracks[i].artist.isEmpty { a.tracks[i].artist = a.albumArtist }
 }
 
-func albumFolderName(_ a: AlbumMetadata) -> String {
-    let artist = a.albumArtistForFolder.isEmpty ? a.albumArtist : a.albumArtistForFolder
-    return Naming.fileSystemName(Naming.albumFolder(artist: artist, album: a.album, edition: a.edition, year: a.originalYear))
-}
+func albumFolderName(_ a: AlbumMetadata) -> String { AlbumNames.folder(a) }
 
 func printPlan(_ a: AlbumMetadata, _ disc: OpenDisc) {
     let folder = albumFolderName(a)

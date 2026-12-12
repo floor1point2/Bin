@@ -12,6 +12,48 @@ public protocol RipReporter: AnyObject {
     func say(_ line: String)
     func progress(track: Int, pass: String, fraction: Double)
     func endProgress()
+    /// After each block XLD reads: where the read is and what it met (the
+    /// app's cells and telemetry, B6, B7). By default, `progress`.
+    func read(_ progress: ReadProgress)
+    /// After each pass over a track: XLD's result so far. A track's
+    /// outcome is final only in the report (RP4: AccurateRip's answer can
+    /// change until every track is read). By default, nothing.
+    func trackRead(_ result: TrackReadResult)
+}
+
+public enum ReadPass: String, Sendable {
+    case copy = "copy"
+    case secondRead = "second read"
+}
+
+/// One block's worth of progress (BinXLDReadProgress), for one pass.
+public struct ReadProgress: Sendable {
+    public var track: Int
+    public var pass: ReadPass
+    /// Samples read so far and to read, in this pass over the track.
+    public var done: Int64
+    public var total: Int64
+    /// Sectors re-read or corrected, and given up on or left inconsistent,
+    /// so far in this pass (XLD's counts).
+    public var reReads: Int
+    public var failures: Int
+    public var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+    public init(track: Int, pass: ReadPass, done: Int64, total: Int64, reReads: Int, failures: Int) {
+        self.track = track; self.pass = pass; self.done = done; self.total = total
+        self.reReads = reReads; self.failures = failures
+    }
+}
+
+public struct TrackReadResult: Sendable {
+    public var track: Int
+    public var pass: ReadPass
+    public var facts: TrackFacts
+    public var accurateRipText: String
+}
+
+public extension RipReporter {
+    func read(_ p: ReadProgress) { progress(track: p.track, pass: p.pass.rawValue, fraction: p.fraction) }
+    func trackRead(_ result: TrackReadResult) {}
 }
 
 public struct RipOptions: Sendable {
@@ -80,7 +122,7 @@ public final class Ripper {
 
     /// XLDController -beginDecode:, extraction mode 3 (or 0 with HTOA):
     /// each track's following gap is appended to it.
-    static func span(of i: Int, in tracks: [BinXLDTrack], includeHTOA: Bool) -> (index: Int64, length: Int64) {
+    public static func span(of i: Int, in tracks: [BinXLDTrack], includeHTOA: Bool) -> (index: Int64, length: Int64) {
         let t = tracks[i]
         var index = t.index
         var length = t.frames
@@ -226,8 +268,8 @@ public final class Ripper {
             do {
                 try disc.xld.ripTrack(t.number, index: index, length: length, toFile: path, testMode: false,
                                       compressionLevel: DriveConstants.flacCompressionLevel,
-                                      verifyEncoding: DriveConstants.flacVerify) { [weak self] f in
-                    self?.reporter?.progress(track: n, pass: "copy", fraction: f)
+                                      verifyEncoding: DriveConstants.flacVerify) { [weak self] p in
+                    self?.reporter?.read(ReadProgress(p, track: n, pass: .copy))
                 }
             } catch {
                 reporter?.endProgress()
@@ -249,6 +291,7 @@ public final class Ripper {
             let decoded = FLACFile.decodedCRC(path)
             facts[n] = Ripper.facts(r, decoded: decoded, secondPass: false)
             arText[n] = Ripper.accurateRipText(r)
+            reporter?.trackRead(TrackReadResult(track: n, pass: .copy, facts: facts[n]!, accurateRipText: arText[n]!))
             say(String(format: "Track %02d  %@  CRC32 %08X  decoded %@  %@  errors %d  %.0fs",
                        n, TimeFormat.msf(length), r.crc32, decoded.map { String(format: "%08X", $0) } ?? "FAILED",
                        arText[n]!, r.readErrors + r.skipped, Date().timeIntervalSince(started)))
@@ -269,7 +312,7 @@ public final class Ripper {
             do {
                 try disc.xld.ripTrack(t.number, index: index, length: length, toFile: nil, testMode: true,
                                       compressionLevel: 0, verifyEncoding: false) { [weak self] p in
-                    self?.reporter?.progress(track: n, pass: "second read", fraction: p)
+                    self?.reporter?.read(ReadProgress(p, track: n, pass: .secondRead))
                 }
             } catch {
                 reporter?.endProgress()
@@ -284,6 +327,7 @@ public final class Ripper {
             reporter?.endProgress()
             let r = disc.xld.result(forTrack: t.number)
             facts[n] = Ripper.facts(r, decoded: f.decodedCRC32, secondPass: true)
+            reporter?.trackRead(TrackReadResult(track: n, pass: .secondRead, facts: facts[n]!, accurateRipText: arText[n] ?? ""))
             say(String(format: "Track %02d  second read CRC32 %08X  %@", n, r.crc32Test, r.crc32Test == r.crc32 ? "agrees" : "DISAGREES"))
         }
 
@@ -388,8 +432,8 @@ public final class Ripper {
         let (index, length) = Ripper.span(of: i, in: disc.tracks, includeHTOA: DriveConstants.includeHiddenTrackOneAudio)
         do {
             try disc.xld.ripTrack(t.number, index: index, length: length, toFile: temp.path, testMode: false,
-                                  compressionLevel: DriveConstants.flacCompressionLevel, verifyEncoding: DriveConstants.flacVerify) { [weak self] f in
-                self?.reporter?.progress(track: n, pass: "copy", fraction: f)
+                                  compressionLevel: DriveConstants.flacCompressionLevel, verifyEncoding: DriveConstants.flacVerify) { [weak self] p in
+                self?.reporter?.read(ReadProgress(p, track: n, pass: .copy))
             }
         } catch {
             reporter?.endProgress()
@@ -403,7 +447,7 @@ public final class Ripper {
         if f.needsSecondPass {
             try disc.xld.ripTrack(t.number, index: index, length: length, toFile: nil, testMode: true,
                                   compressionLevel: 0, verifyEncoding: false) { [weak self] p in
-                self?.reporter?.progress(track: n, pass: "second read", fraction: p)
+                self?.reporter?.read(ReadProgress(p, track: n, pass: .secondRead))
             }
             reporter?.endProgress()
             f = Ripper.facts(disc.xld.result(forTrack: t.number), decoded: f.decodedCRC32, secondPass: true)
@@ -442,6 +486,12 @@ public final class Ripper {
         let album = discFolder.lastPathComponent.hasPrefix("Disc ") ? discFolder.deletingLastPathComponent() : discFolder
         let albumURL = try AlbumState.setSuspect(album, AlbumState.anyDiscSuspect(album))
         return ReripResult(number: n, old: old, new: verdict, replaced: replace, albumFolder: albumURL)
+    }
+}
+
+extension ReadProgress {
+    init(_ p: BinXLDReadProgress, track: Int, pass: ReadPass) {
+        self.init(track: track, pass: pass, done: p.done, total: p.total, reReads: Int(p.reReads), failures: Int(p.failures))
     }
 }
 

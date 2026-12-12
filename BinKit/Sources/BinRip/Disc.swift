@@ -4,6 +4,7 @@
 import Foundation
 import XLDCore
 import BinMetadata
+import BinNaming
 
 public struct RipError: Error, CustomStringConvertible {
     public let description: String
@@ -66,6 +67,15 @@ public final class OpenDisc {
                 leadOutSector: Int(xld.totalFrames / 588))
     }
     public var audioTracks: [BinXLDTrack] { tracks.filter(\.isAudio) }
+    /// Samples each audio track's rip reads: from INDEX 01 with the next
+    /// track's gap appended, as the rip sequence reads it (RP8).
+    public var ripLengths: [Int: Int64] {
+        var out: [Int: Int64] = [:]
+        for (i, t) in tracks.enumerated() where t.isAudio {
+            out[Int(t.number)] = Ripper.span(of: i, in: tracks, includeHTOA: DriveConstants.includeHiddenTrackOneAudio).length
+        }
+        return out
+    }
     public var accurateRipID: AccurateRipID { AccurateRipID(toc: toc) }
     public var musicBrainzDiscID: String { MusicBrainzDiscID.compute(toc) }
 
@@ -86,6 +96,14 @@ public final class OpenDisc {
         else { SystemDrive.remount(device) }
     }
     deinit { close(eject: false) }
+}
+
+public enum AlbumNames {
+    /// The album folder's name for these fields (OUT3, OUT5, OUT12).
+    public static func folder(_ a: AlbumMetadata) -> String {
+        let artist = a.albumArtistForFolder.isEmpty ? a.albumArtist : a.albumArtistForFolder
+        return Naming.fileSystemName(Naming.albumFolder(artist: artist, album: a.album, edition: a.edition, year: a.originalYear))
+    }
 }
 
 public enum TimeFormat {

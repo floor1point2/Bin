@@ -23,6 +23,8 @@ let package = Package(
     products: [
         .library(name: "XLDCore", targets: ["XLDCore"]),
         .library(name: "BinRip", targets: ["BinRip"]),
+        .library(name: "BinMetadata", targets: ["BinMetadata"]),
+        .library(name: "BinNaming", targets: ["BinNaming"]),
         .executable(name: "bin", targets: ["bin"]),
     ],
     targets: [

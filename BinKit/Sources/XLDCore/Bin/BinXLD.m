@@ -128,6 +128,18 @@ static NSString *ARStatusName(XLDARStatus status)
 
 #pragma mark - Disc
 
+/* Bin's progress counts from XLD's per-track statistics (read only). */
+static int BinReReads(cddaRipResult *r)
+{
+	return r->errorCount + r->edgeJitterCount + r->atomJitterCount + r->driftCount
+		+ r->droppedCount + r->duplicatedCount + r->retrySectorCount;
+}
+
+static int BinFailures(cddaRipResult *r)
+{
+	return r->skipCount + (int)r->inconsistency + r->damagedSectorCount;
+}
+
 @implementation BinXLDDisc
 {
 	NSString *_device;
@@ -362,7 +374,7 @@ static NSString *CString(const char *s)
         testMode:(BOOL)testMode
 compressionLevel:(int)compressionLevel
   verifyEncoding:(BOOL)verifyEncoding
-        progress:(void (^)(double))progress
+        progress:(void (^)(BinXLDReadProgress))progress
            error:(NSError **)error
 {
 	BOOL ok = YES;
@@ -458,6 +470,9 @@ compressionLevel:(int)compressionLevel
 		}
 	}
 
+	/* Bin's progress (not XLD's): XLD's counters for this track, from here. */
+	int reReadsAtStart = BinReReads(ripResult), failuresAtStart = BinFailures(ripResult);
+
 	/* Errors in the loop are made after it: an NSError autoreleased into
 	   pool2 would be freed before the caller sees it. */
 	NSString *loopFailure = nil;
@@ -488,7 +503,14 @@ compressionLevel:(int)compressionLevel
 			}
 		}
 		framesToCopy -= ret;
-		if(progress && totalFrame > 0) progress(1.0 - (double)framesToCopy/(double)totalFrame);
+		if(progress && totalFrame > 0) {
+			BinXLDReadProgress p;
+			p.done = totalFrame - framesToCopy;
+			p.total = totalFrame;
+			p.reReads = BinReReads(ripResult) - reReadsAtStart;
+			p.failures = BinFailures(ripResult) - failuresAtStart;
+			progress(p);
+		}
 		if((!lasttrack && !framesToCopy) || (lasttrack && (ret < samplesperloop)) || !ret) {
 			[pool2 release];
 			break;
