@@ -20,7 +20,9 @@ public struct RipSummary: Equatable, Sendable {
     public var tracks: [Track] = []
     public init() {}
 
-    public var album: Outcome { Outcomes.album(tracks.map(\.outcome)) }
+    /// The album's outcome when the summary lists only some of its tracks (a re-rip); else from the tracks listed.
+    public var albumOutcome: Outcome?
+    public var album: Outcome { albumOutcome ?? Outcomes.album(tracks.map(\.outcome)) }
 
     static let marker = "----- "
 

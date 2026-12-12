@@ -398,6 +398,8 @@ public final class Ripper {
         public var number: Int
         public var old: Outcome?
         public var new: Verdict
+        /// What this read found, for showing it (whether or not it replaced the earlier rip).
+        public var facts: TrackFacts
         public var replaced: Bool
         public var albumFolder: URL
     }
@@ -478,6 +480,10 @@ public final class Ripper {
         let kept = replace ? verdict.outcome : (old ?? verdict.outcome)
         let keptCRC = replace ? f.crc32 : (RipSummary.latestOutcomes(inLog: logText)[n]?.crc32 ?? 0)
         s.tracks = [RipSummary.Track(number: n, outcome: kept, crc32: keptCRC, detail: replace ? Ripper.accurateRipText(r) : "earlier rip kept")]
+        // The album line covers every track, not just this one: the others' latest outcomes from the log.
+        var all = RipSummary.latestOutcomes(inLog: logText).mapValues(\.outcome)
+        all[n] = kept
+        s.albumOutcome = Outcomes.album(Array(all.values))
         let xldText = LogText.rewrite(disc.xld.logString(), xldDriveString: disc.xld.driveString, enclosure: disc.enclosure,
                                       workingPath: temp.path, finalPath: existing.path)
         let appended = "\n\n===== Re-rip of track \(n) =====\n\n" + xldText + s.text()
@@ -489,7 +495,7 @@ public final class Ripper {
         // The album's suspect mark follows its logs (OUT9).
         let album = discFolder.lastPathComponent.hasPrefix("Disc ") ? discFolder.deletingLastPathComponent() : discFolder
         let albumURL = try AlbumState.setSuspect(album, AlbumState.anyDiscSuspect(album))
-        return ReripResult(number: n, old: old, new: verdict, replaced: replace, albumFolder: albumURL)
+        return ReripResult(number: n, old: old, new: verdict, facts: f, replaced: replace, albumFolder: albumURL)
     }
 }
 

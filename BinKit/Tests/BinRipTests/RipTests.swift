@@ -99,6 +99,17 @@ let testDiscTOC = DiscTOC(
         #expect(o[1]?.outcome == .accurate)
     }
 
+    /// A re-rip's summary lists one track but its album line is the whole album's: on the second test disc
+    /// (2026-12-11) track 4's re-rip came back ACCURATE while track 7 stayed SUSPECT, and the line said ACCURATE.
+    @Test func reripAlbumLineCoversEveryTrack() {
+        var r = RipSummary(); r.title = "re-rip"
+        r.tracks = [.init(number: 4, outcome: .accurate, crc32: 0x5A679AC5, detail: "AccurateRip v2, confidence 6/6")]
+        #expect(r.album == .accurate)
+        r.albumOutcome = Outcomes.album([.accurate, .accurate, .suspect])
+        #expect(r.album == .suspect)
+        #expect(r.text().contains("Album    : SUSPECT"))
+    }
+
     @Test func headerAndDrive() {
         let xld = """
         X Lossless Decoder version 20250302 (r663 core, in Bin 0.0.1)
