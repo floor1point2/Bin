@@ -290,7 +290,8 @@ public final class Ripper {
         // Outcomes (RP4).
         for t in audio where wanted.contains(Int(t.number)) {
             let n = Int(t.number)
-            let f = facts[n] ?? { var x = TrackFacts(); x.ripped = false; return x }()
+            var f = facts[n] ?? { var x = TrackFacts(); x.ripped = false; return x }()
+            f.otherTracksMatchAccurateRip = facts.contains { $0.key != n && $0.value.vouchedForByAccurateRip }
             report.tracks.append(TrackReport(number: n, fileName: names[n] ?? "", facts: f,
                                              verdict: Outcomes.verdict(f), accurateRipText: arText[n] ?? ""))
         }
@@ -407,6 +408,8 @@ public final class Ripper {
             reporter?.endProgress()
             f = Ripper.facts(disc.xld.result(forTrack: t.number), decoded: f.decodedCRC32, secondPass: true)
         }
+        f.otherTracksMatchAccurateRip = RipSummary.latestOutcomes(inLog: logText)
+            .contains { $0.key != n && $0.value.outcome == .accurate }
         let verdict = Outcomes.verdict(f)
         let replace = old.map { verdict.outcome > $0 } ?? true
         let r = disc.xld.result(forTrack: t.number)

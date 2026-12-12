@@ -42,6 +42,7 @@ let testDiscTOC = DiscTOC(
         #expect(facts(ar: 1).needsSecondPass)
         #expect(Outcomes.verdict(facts(ar: 1, test: 0xABCD)).outcome == .consistent)
         #expect(Outcomes.verdict(facts(ar: 0, test: 0xABCD)).outcome == .consistent)
+        // A mismatch on a disc AccurateRip otherwise doesn't vouch for.
         let mismatch = Outcomes.verdict(facts(ar: 4, test: 0xABCD))
         #expect(mismatch.outcome == .consistent)
         #expect(mismatch.reasons.joined().contains("AccurateRip"))
@@ -53,6 +54,19 @@ let testDiscTOC = DiscTOC(
         var f = TrackFacts(); f.ripped = false
         #expect(Outcomes.verdict(f).outcome == .suspect)
         #expect(!f.needsSecondPass)
+    }
+    // Second test disc, track 7: mismatch, two agreeing clean reads, every
+    // other track matching at 6/6.
+    @Test func mismatchOnAMatchingDiscIsSuspect() {
+        var f = facts(ar: 4, test: 0xABCD)
+        f.otherTracksMatchAccurateRip = true
+        let v = Outcomes.verdict(f)
+        #expect(v.outcome == .suspect)
+        #expect(v.reasons.joined().contains("other tracks match"))
+        // Not in AccurateRip at all: other tracks' state doesn't apply.
+        var g = facts(ar: 1, test: 0xABCD)
+        g.otherTracksMatchAccurateRip = true
+        #expect(Outcomes.verdict(g).outcome == .consistent)
     }
     @Test func albumIsWorstTrack() {
         #expect(Outcomes.album([.accurate, .consistent, .accurate]) == .consistent)

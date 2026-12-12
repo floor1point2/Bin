@@ -45,6 +45,9 @@ public struct TrackFacts: Equatable, Sendable {
     public var decodedCRC32: UInt32?
     /// The track's file was written (false if the read or encode failed).
     public var ripped = true
+    /// Another track of the same disc matches AccurateRip, so the database
+    /// has this pressing and a mismatch here can't be put down to it.
+    public var otherTracksMatchAccurateRip = false
     public init() {}
 
     public var vouchedForByAccurateRip: Bool { [2, 3, 5, 6, 7, 8].contains(accurateRipStatus) }
@@ -63,9 +66,12 @@ public enum Outcomes {
     /// RP4. ACCURATE: AccurateRip matches (any version, either offset of a
     /// pressing), and the file decodes to what was read. CONSISTENT: not
     /// vouched for, but two reads agree, no errors were reported and the
-    /// file decodes to what was read; an AccurateRip mismatch with two clean
-    /// agreeing reads is CONSISTENT, with the mismatch noted (most likely a
-    /// pressing the database doesn't have). SUSPECT: anything else.
+    /// file decodes to what was read; an AccurateRip mismatch counts only
+    /// when no other track of the disc matches (a pressing the database may
+    /// not have). SUSPECT: anything else, including a mismatch on a disc
+    /// whose other tracks match, whatever the second read says (the user,
+    /// 2026-12-11: two agreeing reads there more likely mean the drive
+    /// misread the same way twice).
     public static func verdict(_ f: TrackFacts) -> Verdict {
         var reasons: [String] = []
         guard f.ripped else { return Verdict(outcome: .suspect, reasons: ["not ripped"]) }
@@ -76,6 +82,9 @@ public enum Outcomes {
         }
         if f.readErrors > 0 { reasons.append("\(f.readErrors) read error\(f.readErrors == 1 ? "" : "s")") }
         if f.skipped > 0 { reasons.append("\(f.skipped) skipped sector\(f.skipped == 1 ? "" : "s")") }
+        if f.accurateRipMismatch && f.otherTracksMatchAccurateRip {
+            reasons.append("the disc's other tracks match AccurateRip")
+        }
         if f.inconsistency > 0 { reasons.append("\(f.inconsistency) inconsistent sector\(f.inconsistency == 1 ? "" : "s")") }
         if let t = f.testCRC32 {
             if t != f.crc32 { reasons.append(String(format: "two reads disagree (%08X, %08X)", f.crc32, t)) }
