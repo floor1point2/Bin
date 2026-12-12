@@ -10,7 +10,9 @@ Insert a disc, and Bin produces a bit-exact FLAC rip with tags, cover art, a cue
 
 The name comes from BIN/CUE, the classic disc-image pair. Bin is the companion to [Cue](https://github.com/floor1point2/Cue), which plays what Bin rips, and is part of a family with [Blit](https://github.com/banastas/Blit) and [Rune](https://github.com/banastas/Rune).
 
-**Status:** Planning, 2026-12-11. No code yet. The first step is a proof of concept with no interface: build the ripping core on Apple silicon and rip one disc to FLAC from the command line.
+**[PRD.md](PRD.md)** is the living product document: scope, the drive, ripping requirements, file and folder organization, design, validation spikes, release gates, and open questions.
+
+**Status:** PRD draft 1, 2026-12-11. No code yet. The first step is a proof of concept with no interface: build the ripping core on Apple silicon and rip one disc to FLAC from the command line.
 
 ## How it's built
 

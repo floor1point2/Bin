@@ -1,0 +1,319 @@
+# Bin
+
+**A native macOS CD ripper that does one thing: secure, verified FLAC from one specific drive.**
+
+Bin's first release should replace XLD for ripping the user's CDs. A disc goes in, and an album folder comes out that can be moved into the music library as it is: named and organized the way the library already is, tagged, with a cover, a cue sheet and a log that says how far the rip was proven. It is the fourth app in a family with [Blit](https://github.com/banastas/Blit), [Rune](https://github.com/banastas/Rune) and [Cue](https://github.com/floor1point2/Cue), and the companion to Cue, which plays what Bin rips.
+
+> **Status:** Draft 1, 2026-12-11. No code. The name is Bin (decided 2026-12-11): from BIN/CUE, the classic disc-image pair, so Bin and Cue are a matched set. Redbook was the runner-up. This document defines product requirements and proposed acceptance tests, not an implemented or validated ripper. Following Blit, Rune and Cue, it is the living PRD: measurements and decisions get written back into it, with dates, as they happen. Anything marked *proposed* is a draft position that the user has not yet confirmed.
+
+---
+
+## Contents
+
+1. [Why](#why)
+2. [Scope](#scope)
+3. [Target platform](#target-platform)
+4. [The drive](#the-drive)
+5. [The ripping core](#the-ripping-core)
+6. [Ripping requirements](#ripping-requirements)
+7. [Files and folders](#files-and-folders)
+8. [Metadata and artwork](#metadata-and-artwork)
+9. [Product experience](#product-experience)
+10. [Privacy](#privacy)
+11. [Technical validation before committing to architecture](#technical-validation-before-committing-to-architecture)
+12. [Release acceptance](#release-acceptance)
+13. [Delivery sequence](#delivery-sequence)
+14. [Open questions](#open-questions)
+
+---
+
+## Why
+
+XLD works, and its rips are trusted. But it is a general tool: every format, every drive, a preferences window full of settings that have to be right, and an interface that shows its age. The user rips CDs for one purpose, the best possible FLAC files for the library Cue plays, on one drive.
+
+That sets the bar. Bin doesn't need XLD's range. It needs to produce rips that are at least as trustworthy as XLD's, with nothing to configure and nothing to tidy up afterwards. Until release acceptance passes, XLD stays installed as the fallback and as the reference Bin is measured against.
+
+## Scope
+
+### Confirmed
+
+- **Input:** audio CDs (CD-DA) in the user's Apple USB SuperDrive.
+- **Output:** FLAC, one file per track, 16-bit, 44.1 kHz, stereo, exactly as the disc holds it.
+- **One drive.** Bin is calibrated for one drive model and firmware and refuses to rip on anything else ([The drive](#the-drive)).
+- **Secure ripping reused, not rewritten.** The ripping logic is XLD's ([The ripping core](#the-ripping-core)).
+- **The rip location is a setting** (the user, 2026-12-11). Bin never writes into the music library unless the user points it there. The user will not rip directly to the library share.
+- **Folder and file organization follows the existing library** (the user, 2026-12-11; [Files and folders](#files-and-folders)).
+- **Design language follows Cue** (the user, 2026-12-11; [Product experience](#product-experience)).
+
+### Not in the first release
+
+- Other output formats (ALAC, WAV, MP3, AAC, Opus), and any conversion of existing files.
+- Other drives, and drive setup of any kind.
+- Burning, disc images (a single BIN or FLAC image with a cue sheet), DVD-Audio, SACD.
+- A player. Cue plays.
+- Moving the finished rip into the library. Blit does that, with its own verification.
+- Rewriting XLD's ripping logic in another language (considered 2026-12-11 and dropped: the risk is all in the part being kept).
+- Batch queues across several drives, and robot loaders.
+- Sale or public distribution. Bin is a personal tool; see [The ripping core](#the-ripping-core) on licensing.
+
+## Target platform
+
+As Cue (Rune PRD §0, T1-T10), except where noted:
+
+- macOS 27 and later, Apple silicon only. Swift 6, SwiftUI with AppKit where needed, Xcode 27. No compatibility code.
+- **Engine package, app, CLI (T2).** `BinKit`, a local Swift package: the vendored ripping core as a C and Objective-C target, the rip sequence, metadata, and file naming as Swift libraries with unit tests, and a `bin` command-line tool. The app links it. The CLI exists first and is how the proof of concept is run.
+- **Not sandboxed.** Bin needs raw access to the optical drive and writes to a folder of the user's choosing.
+- **Distribution:** Developer ID signed and notarized for the user's own Macs. Sparkle and a site are not needed until Bin runs on more than one Mac (*proposed*).
+- **Dependencies (T7):** XLD's ripping core and cdparanoia (vendored source), libFLAC (built from source into the app, not taken from Homebrew). Nothing else is planned.
+- **Persistence (T8):** preferences in `UserDefaults`; a rip history as JSON Lines in `~/Library/Application Support/Bin/`.
+
+## The drive
+
+Read from the Mac on 2026-12-11:
+
+| | |
+|---|---|
+| Identifies as | Apple SuperDrive |
+| Firmware | 2.03 |
+| Connection | USB |
+| Cache | 768 KB |
+| macOS support level | Unsupported (generic drive support) |
+
+- **DR1 · Drive lock.** At launch and whenever a disc appears, Bin reads the drive's vendor, product and firmware strings. If they are not the calibrated drive, Bin shows what it found and does not rip. No override in the interface: a wrong read offset produces rips that look fine and are not.
+- **DR2 · Calibration is built in.** Read offset, cache handling, use of C2 error pointers, read speed and retry count are constants in one place in the source, each with the date and measurement that set it. There are no ripping preferences.
+- **DR3 · Read offset.** To be measured, not assumed. The drive reports itself only as "Apple SuperDrive", and XLD's bundled offset list has no entry under that name. The mechanisms Apple commonly used in this enclosure (the GX30N, GX40N and GX50N) are all listed at +6, which is the expected answer. It is confirmed by ripping discs that are in AccurateRip and finding the offset at which they match (validation V3).
+- **DR4 · Cache.** 768 KB is under the 2,750 KB below which XLD's cdparanoia mode defeats the cache without extra work. Confirmed by XLD's own cache measurement (V4).
+- **DR5 · C2 error pointers.** Used only if testing shows this unit reports them reliably (V4). Otherwise off, as in the user's earlier XLD rips.
+- **DR6 · Replacing the drive.** A different drive, or new firmware, means re-running calibration and changing the constants. Bin says so in plain words when DR1 fails.
+
+**Limits to be honest about.** A slim slot-loading drive is weaker at reading damaged discs than a full-size desktop drive. Bin makes this drive as good as it can be; it cannot make it better than a better drive. A disc this drive cannot read cleanly is reported as such (RP6), never papered over.
+
+## The ripping core
+
+Bin reuses the ripping core of [X Lossless Decoder](https://tmkk.undo.jp/xld/index_e.html) by tmkk, from source revision r663 (version 20250302), surveyed 2026-12-11:
+
+| Part | XLD source | Kept |
+|---|---|---|
+| Drive access (IOKit, SCSI multimedia commands) | `XLDCDDABackend.c` | As is |
+| cdparanoia III 10.2 | `paranoia/` | As is |
+| Secure ripper engine | `XLDSecureRipperEngine.m` | As is |
+| Ripper (offset, retries, test mode, cache analysis) | `XLDCDDARipper.m` | As is |
+| AccurateRip lookup and checking | `XLDAccurateRipDB.m`, `XLDAccurateRipChecker.m` | Logic kept, its window removed |
+| Rip result and log | `XLDCDDAResult.m` | Kept; log wording adapted (OUT8) |
+| Cue sheet reading and writing | `XLDCueParser.m`, `XLDTrack.m`, `XLDDiscLayout.m` | As needed |
+| FLAC output | `XLDFlacOutputTask.m` | Replaced by a direct libFLAC call from Swift, or kept; decided in V1 |
+| MusicBrainz lookup | `XLDMusicBrainzRelease.m` | Rewritten in Swift against the current API (*proposed*) |
+
+About 5,000 lines of C and Objective-C. Not kept: the 5,151-line main controller and its 149 interface files, every other decoder and encoder, the player, the burner, profiles, CDDB, Amazon and Discogs lookups.
+
+**What is new:** the sequence that turns "a disc is in the drive" into "an album folder exists". In XLD that sequence lives inside the main controller, and XLD's command-line tool converts files but does not rip discs. Bin writes it fresh in Swift.
+
+**Rules for the vendored code:**
+
+- **CR1.** It is changed only as far as needed to compile on arm64 with a current compiler and to detach it from XLD's interface. The project targeted the 10.4 SDK and GCC 4.0 and uses manual memory management, so it is compiled without ARC, as it was written.
+- **CR2.** Every change is a separate commit that says why. The untouched r663 files are committed first, so the difference from upstream is always one `git diff` away.
+- **CR3.** No change to the read, re-read, jitter or AccurateRip logic unless a measured fault on this drive requires it, and then it is written up here.
+
+**Licensing.** cdparanoia is LGPL 2.1. XLD's own files carry mixed notices and need a file-by-file review. The source notes that third-party access to AccurateRip is regulated. None of this blocks a private personal tool. All of it has to be settled before Bin is ever distributed or its repository made public.
+
+## Ripping requirements
+
+- **RP1 · Secure mode always.** Every rip uses the secure ripper with cdparanoia, the cache defeated, and the calibrated offset. There is no burst or fast mode.
+- **RP2 · AccurateRip.** Every track is checked against AccurateRip (v1 and v2 checksums), with the confidence count kept.
+- **RP3 · A second pass when AccurateRip can't vouch for it** (*proposed*). If the disc is not in AccurateRip, or a track doesn't match, Bin reads that track again in test mode and compares CRCs. Discs that match AccurateRip are not read twice.
+- **RP4 · Three outcomes, never one checkmark for all of them** (W2):
+
+  | Outcome | Meaning | Shown as |
+  |---|---|---|
+  | **ACCURATE** | Matches AccurateRip, with its confidence | ✓ and the count |
+  | **CONSISTENT** | Not vouched for by AccurateRip, but two reads agree and no errors were reported | an outline mark, and the words |
+  | **SUSPECT** | Read errors that were not resolved, two reads that disagree, or a mismatch with AccurateRip that a second read didn't explain | ✕ in the family's one red |
+
+  An album's outcome is its worst track's.
+- **RP5 · Errors are counted and kept.** XLD's per-track statistics (read errors, jitter, drift, dropped and duplicated bytes, damaged sectors) go into the log and are summarized on screen.
+- **RP6 · A suspect track is kept, and marked.** Bin finishes the disc, keeps every file, and marks the album folder so it can't be mistaken for a clean rip (OUT9). The user decides whether to clean the disc and rip the track again.
+- **RP7 · Re-rip one track.** A track can be ripped again without ripping the album again. The better result replaces the worse; the log records both.
+- **RP8 · Gaps.** Pregaps are detected. Each gap is appended to the end of the previous track, as XLD does by default and as the user's existing rips were made, so tracks play gaplessly and an album re-assembles to the original disc.
+- **RP9 · Hidden audio before track 1.** If the pregap of track 1 holds audio that is not silence, Bin says so and offers to save it as track 0 (*proposed*; open question 6).
+- **RP10 · What else the disc says.** ISRCs, the media catalog number, CD-Text and pre-emphasis flags are read. Pre-emphasis is recorded in the log, the cue sheet and a tag; the audio is not altered (open question 7).
+- **RP11 · Data tracks.** On an enhanced CD the data track is skipped and noted in the log.
+- **RP12 · Encoding.** FLAC compression level 8, with libFLAC's own verification on, so every encoded frame is decoded and compared while it is written. FLAC is lossless: the level changes file size and encoding time, never the audio. "Maximum quality" therefore means a verified bit-exact rip, and level 8 is chosen for size. The slower exhaustive settings are not used (typically well under 1% smaller for several times the work).
+- **RP13 · Proof after encoding.** After each file is closed, Bin decodes it and compares its CRC with the CRC of what was read from the disc. A file that fails is a failed track.
+- **RP14 · Nothing else touches the audio.** No resampling, no dither, no normalizing, no de-emphasis, no trimming of silence.
+- **RP15 · Cancel is clean.** Cancelling leaves no album folder that looks finished (OUT10).
+- **RP16 · The Mac stays awake** during a rip, and the disc is ejected when the rip ends (a setting, on by default).
+
+## Files and folders
+
+Bin's output should drop into the library with no renaming. The conventions below come from a survey of the library Cue plays (`Roon/Music` on the home server, read 2026-12-11): 2,363 album folders, 30,379 FLAC files.
+
+### What the library does
+
+| Convention | Count |
+|---|---|
+| Album folder is `Artist . Album (Year)` exactly | 2,285 of 2,363 |
+| The same with a source tag after the year, such as `[SACD]` or `[HDtracks]` | 77 |
+| Flat library: every album folder at the top level, no artist folders | all |
+| Disc subfolders named `Disc N`, not zero-padded | 348 of 367 subfolders |
+| Cover named `Cover.jpg` | 2,043 (`cover.jpg` 263) |
+| Tracks named `NN - Artist - Title` | 983 albums |
+| Tracks named `NN. Title` | 957 albums |
+| Tracks named `NN Title` | 145 albums |
+| Tracks named `NN - Title` | 113 albums |
+| Albums that already hold an XLD log | 63 |
+
+Also seen: edition notes in square brackets after the title and before the year (`Hours... [Expanded Edition] (1999)`, 35 Deluxe Editions, 17 Remastered); several artists joined with commas (`1788-L, Tynan . A B Y S S (2018)`); compilations under `Various Artists`; soundtracks filed under the film (`Trainspotting . Soundtrack (1996)`); a slash in a name kept as a slash (`AC/DC` in Finder, 13 folders); question marks and quotation marks kept as they are.
+
+Track names are the one place the library has no single convention: the two common forms are nearly tied, and they come from where the music was bought, not from a choice. Bin has to pick one. The newest albums in the library use `NN. Title` (and `NN. Artist - Title` on the Trainspotting soundtrack), so that is the proposal.
+
+### What Bin writes
+
+```
+<rip location>/
+  Culture . Baldhead Bridge (1978)/
+    01. Behold I Come.flac
+    02. Zion Gate.flac
+    ...
+    Cover.jpg
+    Culture - Baldhead Bridge.cue
+    Culture - Baldhead Bridge.log
+
+  Various Artists . Give 'Em The Boot (1997)/
+    01. Rancid - The Brothels.flac
+    02. The Slackers - Watch This.flac
+    ...
+
+  David Bowie . Hours... [Expanded Edition] (1999)/
+    Cover.jpg
+    Disc 1/
+      01. Thursday's Child.flac
+      ...
+      David Bowie - Hours... (Disc 1).cue
+      David Bowie - Hours... (Disc 1).log
+    Disc 2/
+      ...
+```
+
+- **OUT1 · Rip location.** A folder chosen in Settings and shown in the main window, where it can be changed before a rip starts. Default `~/Music/Bin` (*proposed*). Any local or mounted volume is allowed. If the location is missing or not writable when a disc is inserted, Bin says so before the rip, not after.
+- **OUT2 · Space check.** Before ripping, Bin checks for room for the whole disc uncompressed (about 10 MB a minute), and says how much more is needed if there isn't.
+- **OUT3 · Album folder:** `Artist . Album (Year)`. An edition note, when the release has one, goes in square brackets after the title: `Artist . Album [Edition] (Year)`. The artist is the album artist; several are joined with commas; a compilation is `Various Artists`.
+- **OUT4 · The folder name is shown before the rip, and can be edited.** Bin fills it in from the metadata, and the user can change artist, album, edition and year in place, with the resulting folder name shown live. This is how the library's own exceptions are made (a soundtrack filed under its film).
+- **OUT5 · Year.** The year the album was first released, with this edition's own date kept in the tags (*proposed*; the library does both, open question 3).
+- **OUT6 · Tracks:** `NN. Title.flac`, two digits, three for a disc with 100 tracks or more. When the track artists differ across the album: `NN. Artist - Title.flac` (*proposed*; open question 1).
+- **OUT7 · Several discs.** A release with more than one disc gets `Disc 1`, `Disc 2` inside the album folder, not zero-padded, with track numbers starting again at 01 on each. Each disc is ripped separately; Bin recognizes a later disc of an album whose folder is already in the rip location and adds to it. A one-disc release has no disc folder. `Cover.jpg` sits in the album folder.
+- **OUT8 · Cue sheet and log**, beside the tracks they describe, named `Artist - Album` (with `(Disc N)` when there are several). The cue sheet refers to the track files and records gaps, indexes, ISRCs, the catalog number and flags. The log keeps XLD's layout (drive, settings, table of contents, per-track CRCs, AccurateRip results, error statistics), names Bin and the XLD core revision as its author, and is UTF-8.
+- **OUT9 · A suspect rip says so in its name.** If any track is SUSPECT, the album folder is written as `Artist . Album (Year) [SUSPECT]` until every track is re-ripped clean (*proposed*; open question 8).
+- **OUT10 · Finished or absent (T4).** Bin rips into a hidden working folder in the rip location and renames it into place only when every file is written, verified and flushed to disk. A cancelled rip, a crash or a power cut leaves the working folder, which Bin offers to resume or remove at next launch, and never a folder under the album's name.
+- **OUT11 · Never overwrite.** If the album folder already exists, Bin asks: keep both (the new one gets a number), replace, or cancel. Replacing moves the old folder to the Trash.
+- **OUT12 · Characters.** Names are kept as the metadata gives them, as the library does: a slash stays a slash in Finder, and question marks and quotation marks stay. Only what macOS can't store is changed: a colon (open question 4), a leading dot, and a name over 255 bytes, which is shortened at a word.
+- **OUT13 · Nothing else is written.** No playlist files, no `.DS_Store` housekeeping, no text files of album notes.
+
+## Metadata and artwork
+
+- **MD1 · Lookup by the disc itself.** Bin computes the MusicBrainz disc ID from the table of contents and asks MusicBrainz for matching releases. No fingerprinting and no typing to find a disc.
+- **MD2 · One match is used; several are offered.** When more than one release shares the table of contents (a reissue, another country's pressing), Bin lists them with what tells them apart (year, country, label, catalog number, barcode) and the user picks. The barcode on the case settles it.
+- **MD3 · No match.** Bin falls back to CD-Text if the disc has it, otherwise to blank fields, and the user types. A rip never needs the network: offline, the fields are blank, AccurateRip is skipped, and every track gets the second pass (RP3).
+- **MD4 · Everything is editable before the rip:** album artist, album, edition, year, genre, and each track's title and artist. Edits apply to the tags and to the names together (OUT4).
+- **MD5 · Tags written** (Vorbis comments): `TITLE`, `ARTIST`, `ALBUM`, `ALBUMARTIST`, `TRACKNUMBER`, `TRACKTOTAL`, `DISCNUMBER`, `DISCTOTAL`, `DATE` (this edition), `ORIGINALDATE`, `GENRE`, `LABEL`, `CATALOGNUMBER`, `BARCODE`, `ISRC`, `COMPILATION` for a Various Artists release, and the MusicBrainz identifiers for the release, release group, recording, track and artists. These are the fields Cue reads (Cue PRD LB4, LB5, LB10), plus the identifiers that let Cue or anything later match the album without guessing.
+- **MD6 · Genre.** MusicBrainz genres are filled in when the release has them, and the field is always editable. Bin doesn't invent one.
+- **MD7 · Cover.** The front cover from the Cover Art Archive for the chosen release, saved as `Cover.jpg` at the size it is published, up to 3,000 pixels on its long side. The user can replace it by dropping an image on the cover before or after the rip. Not embedded in the track files (*proposed*; the library's files rely on `Cover.jpg`; open question 5).
+- **MD8 · No cover found.** The album is ripped without one and the window says so; it is not a failure.
+- **MD9 · Volume leveling tags.** Not written in the first release (*proposed*; open question 9).
+
+## Product experience
+
+Bin should feel like Cue's sibling: the same dark canvas, the same type, the same pixel instruments, the same voice. Rune's PRD §0 (Family DNA) collects the family's principles (V1-V14, W1-W8); Cue's C-table records where Cue departs from them. Bin adopts Cue's decisions unless listed otherwise here. The look is to be settled with the user from mockups before any interface is built, as Cue's was.
+
+| ID | Decision | From |
+|---|---|---|
+| **B1** | **Dark only.** Canvas #0A0A0A, panels #0D0D0D, the family greys (border #2B2B2B, bright #F0F0F0, dim #7D7D7D, off #262626). No light mode. | Cue C1 |
+| **B2** | **Accent: banast.as yellow #FCCD03,** for what is live or proven: the track being read, lit progress cells, ACCURATE, the Rip button. | Cue C4 |
+| **B3** | **One red, #B35C5C, for failures only:** SUSPECT, read errors, a wrong drive. #C98080 for failure text on dark. | V3 |
+| **B4** | **Type.** Interface labels in SF Pro capitals, 10-12 points, tracked 8%. Album, artist and track names in SF Pro in their own case, never in pixel type. Silkscreen for headings and badges. VT323 for numerals, times, CRCs, speeds and telemetry. | Cue C8 |
+| **B5** | **One window, no sidebar.** Bin has one job and one disc at a time, so it has none of Cue's navigation. The window is the cover, the album's fields, the track list and the instrument. Settings, menus, sheets and alerts stay stock macOS, dark. | Departs from Cue C2 |
+| **B6** | **The instrument is the rip.** A panel in the register of Cue's player bar (#050505, darker than the page). Progress in 4×10 cells, never a smooth bar. One telemetry line in VT323 capitals with middle dots: track, position, read speed, re-reads, time left. Each finished track gets its outcome as a glyph and a word (V4, RP4). | Cue C5, V6, W5 |
+| **B7** | **A map of the disc** (*proposed*). The disc drawn as a grid of pixel cells from the inner edge to the outer, each cell a run of sectors: off until read, lit when read clean, dim when it needed re-reads, red where the drive gave up. It shows where on the disc the trouble is, which a per-track list can't, and it is the one piece of motion in the window. | V7, V14 |
+| **B8** | **Motion only while ripping.** Cells fill as sectors are read; nothing moves while Bin waits for a disc or a decision. Reduce Motion stills it. | Cue C9, V7 |
+| **B9** | **Fixed geometry.** Counts and times are zero-padded and the instrument keeps its height and rows in every state, with "—" where a value doesn't apply. | V10 |
+| **B10** | **Quiet status.** No alert when a rip finishes clean. A notification says what was made and how far it was proven; one with a problem plays the default sound. The Dock tile shows pixel progress and a ✓ or ✕ that stays until the window is seen. | V8, V11, V13 |
+| **B11** | **App icon.** The family's recipe: near-black fill, one pixel layer, glass off. The art is to be drawn with the mockups. | V11 |
+
+**The states of the window:**
+
+1. **No disc.** One line: "Insert a CD". The rip location and the drive's name and firmware, so it is clear Bin sees the right drive.
+2. **Disc read.** Cover, album fields, track list with lengths, and the folder name it will make (OUT4). If several releases match, the picker comes first (MD2). The Rip button.
+3. **Ripping.** The instrument and the disc map. Each track's row fills, then shows its outcome. Cancel.
+4. **Done.** The album's outcome in words (W1, W2): "12 tracks · ACCURATE · confidence 14 or better", or what went wrong and on which tracks. Show in Finder. Re-rip for a suspect track (RP7). The disc ejects (RP16).
+
+**Voice** (W1-W8): literal and specific; never more than was proven. "TRACK 07 · 3 RE-READS · ACCURATE (9)". "Not in AccurateRip · read twice, both reads agree." "This is a Pioneer DVR-TS08, not the Apple SuperDrive Bin is calibrated for. Bin won't rip with it."
+
+**Keyboard and accessibility:** Return starts the rip, ⌘. cancels, ⌘E ejects. Every glyph is spoken as its word; outcomes never rely on color alone (V4).
+
+## Privacy
+
+Bin sends the disc's table of contents to MusicBrainz and AccurateRip to identify and verify it, and fetches the cover from the Cover Art Archive. Nothing else leaves the Mac: no file paths, no account, no analytics. Offline, Bin still rips (MD3).
+
+## Technical validation before committing to architecture
+
+As Blit and Cue (T3): spikes first, each with a "done when" line, results written back here with dates. The audio CD in the drive on 2026-12-11 (12 tracks, 33:43) is the first test disc.
+
+| | Spike | Done when |
+|---|---|---|
+| **V1** | **The core builds.** Compile the kept XLD files and libFLAC for arm64 as a `BinKit` target. | It links with no changes to ripping logic (CR3), and the list of changes that were needed is written here. |
+| **V2** | **A headless rip.** `bin rip` reads one disc to FLAC from the command line. | Decoded audio matches stock XLD's rip of the same disc on the same drive, track for track, by CRC. |
+| **V3** | **Read offset.** Rip at least three discs that are in AccurateRip. | All three match AccurateRip at one offset, and that offset is recorded in DR3. |
+| **V4** | **Cache and C2.** Run XLD's cache measurement; rip a scratched disc with C2 on and off. | DR4 and DR5 state what was measured and what was chosen. |
+| **V5** | **Read speed.** Rip the same discs at the speeds the drive accepts. | The speed with the fewest re-reads and a sensible rip time is recorded in DR2. |
+| **V6** | **A bad disc.** Rip a disc known to be damaged. | Bin reports SUSPECT on the tracks XLD also flags, finishes the disc, and nothing hangs. |
+| **V7** | **Metadata.** Look up ten of the user's discs by disc ID. | The count found, the count needing a choice between releases, and the count with a cover are written here. |
+
+## Release acceptance
+
+- **G1.** Ten discs ripped with Bin and with stock XLD give identical audio, by CRC, on every track.
+- **G2.** Every one of those that is in AccurateRip is reported ACCURATE.
+- **G3.** A damaged disc is reported SUSPECT on the right tracks, and its folder is marked (OUT9).
+- **G4.** A disc not in AccurateRip gets its second pass and is reported CONSISTENT, not ACCURATE.
+- **G5.** Each finished album folder is moved into the library without renaming anything, and Cue imports it with the right artist, album, year, track order and cover.
+- **G6.** A multi-disc release ripped across two sessions lands in one album folder with `Disc 1` and `Disc 2`.
+- **G7.** Cancelling, force-quitting and pulling the USB cable mid-rip each leave no folder under the album's name (OUT10).
+- **G8.** With another drive attached instead, Bin refuses to rip (DR1).
+- **G9.** With the network off, Bin rips, asks for the fields, and reports CONSISTENT.
+- **G10.** Twenty discs in a row without opening XLD.
+
+## Delivery sequence
+
+1. **Proof of concept.** V1 and V2: the core builds and one disc rips from the command line.
+2. **Calibration.** V3 to V6; the drive constants are set (DR2).
+3. **The rip sequence.** Gaps, AccurateRip, the second pass, outcomes, the log and the cue sheet, all in `bin` (RP1-RP16, OUT8).
+4. **Files and metadata.** MusicBrainz, the cover, tags, naming, the working folder (MD1-MD9, OUT1-OUT13). V7.
+5. **Mockups.** The window's four states, the instrument and the disc map, settled with the user (B1-B11).
+6. **The app.** The interface over the finished engine.
+7. **Acceptance.** G1 to G10.
+
+## Open questions
+
+1. **Track file names.** `NN. Title.flac`, and `NN. Artist - Title.flac` when track artists differ (the proposal, matching the newest albums in the library), or `NN - Artist - Title.flac` throughout (the most common form in the library, by 26 albums)?
+2. **Default rip location.** `~/Music/Bin`, or somewhere else on this Mac?
+3. **Which year goes in the folder name** for a reissue or remaster: the album's first release (the proposal), or this edition's? The library has both (`The Beatles (White Album) [Super Deluxe] (1968)`, `Black Sabbath (2012) [SHM-SACD]`).
+4. **A colon in a title** ("Live: Right Here, Right Now"). macOS can't store it in a name as the user sees it. Replace it with " -", or drop it? The library's own handling hasn't been checked yet.
+5. **Embed the cover in each FLAC** as well as writing `Cover.jpg`? Embedding survives a file leaving its folder; it also puts a copy in every track.
+6. **Hidden audio before track 1** (RP9): save as `00. Title.flac`, or only report it?
+7. **Pre-emphasis.** A few 1980s discs are mastered with it and sound bright unless de-emphasized on playback. Bin records the flag (RP10). Does Cue act on it, and should it?
+8. **Marking a suspect rip** (OUT9): `[SUSPECT]` on the folder name, or only in the log and the window?
+9. **Volume leveling.** Cue has its own (Cue PRD, 2026-10-15). Does it want ReplayGain or R128 tags from Bin, or does it measure for itself?
+10. **Other metadata sources.** If MusicBrainz misses too many of the user's discs in V7, add Discogs (XLD has the code) or GnuDB?
+11. **CUETools Database.** A second verification database that can also repair some errors. XLD has no support for it, so it would be new code. Worth it after the first release?
+12. **cd.banast.as.** Should a finished rip tell the CD catalog site that the disc has been ripped, and how well?
+13. **A rip history.** A list of what Bin has ripped and each album's outcome, or is the folder and its log enough?
+14. **More than one Mac.** Will the SuperDrive only ever be used on this Mac? If not, Bin needs a release process like Cue's.
+
+### Decided
+
+- **The name is Bin** (the user, 2026-12-11).
+- **Built on XLD's ripping core, with a new app around it,** not a reskin of XLD and not a rewrite (2026-12-11).
+- **Swift for the new code, the existing C and Objective-C for the core; not Rust** (2026-12-11).
+- **One drive, calibrated and locked** (the user, 2026-12-11).
+- **FLAC only** (the user, 2026-12-11).
+- **The rip location is a setting; Bin doesn't rip straight to the library** (the user, 2026-12-11).
+- **Organization follows the existing library; design follows Cue** (the user, 2026-12-11).
+- **The repository is private, under floor1point2** (2026-12-11).
