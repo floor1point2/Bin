@@ -458,13 +458,16 @@ compressionLevel:(int)compressionLevel
 		}
 	}
 
+	/* Errors in the loop are made after it: an NSError autoreleased into
+	   pool2 would be freed before the caller sees it. */
+	NSString *loopFailure = nil;
 	do {
 		NSAutoreleasePool *pool2 = [[NSAutoreleasePool alloc] init];
 		/* XLDConverterTask's stopConvert */
 		if(cancelFlag) {
 			ok = NO;
 			ripResult->cancelled = YES;
-			if(error) *error = BinXLDError(@"Cancelled.");
+			loopFailure = @"Cancelled.";
 			[pool2 release];
 			break;
 		}
@@ -472,14 +475,14 @@ compressionLevel:(int)compressionLevel
 		int ret = [decoder decodeToBuffer:buffer frames:samplesperloop];
 		if([decoder error]) {
 			ok = NO;
-			if(error) *error = BinXLDError(@"Error has occurred in the decoder.");
+			loopFailure = @"Error has occurred in the decoder.";
 			[pool2 release];
 			break;
 		}
 		if(ret > 0 && encoderTask) {
 			if(![encoderTask writeBuffer:buffer frames:ret]) {
 				ok = NO;
-				if(error) *error = BinXLDError(@"Error has occurred in the encoder.");
+				loopFailure = @"Error has occurred in the encoder.";
 				[pool2 release];
 				break;
 			}
@@ -493,6 +496,7 @@ compressionLevel:(int)compressionLevel
 		[pool2 release];
 	} while(1);
 	free(buffer);
+	if(loopFailure && error) *error = BinXLDError(loopFailure);
 
 	if(ok) {
 		[decoder analyzeTrackGain];
