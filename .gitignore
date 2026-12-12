@@ -1,0 +1,39 @@
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# Xcode
+xcuserdata/
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+DerivedData/
+timeline.xctimeline
+playground.xcworkspace
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# C / Objective-C build output
+*.o
+*.a
+*.dylib
+
+# App and spike builds
+/build/
+spike/*/build/
+
+# Rip output and test audio: never commit music
+*.flac
+*.wav
+*.aiff
+*.bin
+/rips/
+
+# Local Claude Code settings
+.claude/settings.local.json
