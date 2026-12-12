@@ -37,3 +37,6 @@ spike/*/build/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Wrangler
+.wrangler/

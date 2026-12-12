@@ -16,7 +16,7 @@ python3 -m http.server 8765 --directory site
 
 ## Hosting
 
-Cloudflare Pages, project `bin`, deployed by direct upload from this folder (the repository is private, so Pages isn't connected to it): `SITE_ONLY=1 scripts/release.sh` deploys `site/` as it is. `bin.floor1point2.com` is the project's custom domain. `404.html` matters: without it Pages answers a missing path with `index.html` and a 200.
+Cloudflare, as the Worker `bin` serving this folder as static assets (`wrangler.jsonc` at the repository's root; Cloudflare's current form of Pages), deployed from this Mac with wrangler, not from git: `SITE_ONLY=1 scripts/release.sh` deploys `site/` as it is. `bin.floor1point2.com` is its custom domain, set in `wrangler.jsonc`. `_headers` applies as on Pages; `.assetsignore` keeps this README off the site. A missing path gets `404.html` with a 404 (`not_found_handling`).
 
 ## Downloads and updates
 

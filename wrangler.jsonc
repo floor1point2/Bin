@@ -1,0 +1,15 @@
+// bin.floor1point2.com: site/ served as a Worker's static assets (Cloudflare's current form of Pages).
+// scripts/release.sh deploys it (SITE_ONLY=1 for the site alone); see site/README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bin",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./site",
+    // A missing path, appcast.xml before the first release among them, gets 404.html and a 404, not the page.
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "bin.floor1point2.com", "custom_domain": true }
+  ]
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # release.sh — builds Bin.app signed with Developer ID, notarizes it with Apple, staples the ticket and zips it;
 # INSTALL=1 puts it in /Applications, PUBLISH=1 publishes it as an update on bin.floor1point2.com. From Cue's
-# scripts/release.sh (itself Blit's by way of Rune's), deploying with wrangler as Repertory's does.
+# scripts/release.sh (itself Blit's by way of Rune's), deploying site/ with wrangler (wrangler.jsonc).
 #
 # What it needs, once (your steps: they're your account's):
 #   - Xcode signed in to the team's account (Xcode › Settings › Accounts): the export signs with the team's
@@ -10,7 +10,7 @@
 #       xcrun notarytool store-credentials blit-notary --apple-id you@example.com --team-id F87BNUZAVJ
 #   - For PUBLISH: the family's Sparkle key in this Mac's Keychain (Blit's, Sparkle's default account), which Cue's
 #     and Rune's updates are signed with too; its public half is SUPublicEDKey in Support/Info.plist. And wrangler
-#     logged in to the Cloudflare account that has the Pages project "bin" (bin.floor1point2.com).
+#     logged in to the Cloudflare account with the Worker "bin" (wrangler.jsonc; bin.floor1point2.com).
 #
 # Usage:
 #   scripts/release.sh                  # build, notarize, staple → build/release/
@@ -36,13 +36,12 @@ OUT=${OUT:-build/release}
 DERIVED=build/DerivedData-archive
 TARGET=/Applications/Bin.app
 SITE=https://bin.floor1point2.com
-PAGES_PROJECT=bin
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 
 deploy() {
   echo "==> Deploying site/ to $SITE"
-  npx --yes wrangler@latest pages deploy site --project-name "$PAGES_PROJECT" --branch main --commit-dirty=true
+  npx --yes wrangler@latest deploy
 }
 
 if [[ "${SITE_ONLY:-0}" == 1 ]]; then deploy; exit 0; fi
@@ -148,8 +147,8 @@ echo "==> $ZIP ($(du -h "$ZIP" | cut -f1))"
 
 if [[ "${PUBLISH:-0}" == 1 ]]; then
   echo "==> Publishing $VERSION ($BUILD) as an update"
-  # Cloudflare Pages serves files up to 25 MiB.
-  (( $(stat -f %z "$ZIP") < 25 * 1024 * 1024 )) || { echo "$ZIP is over Cloudflare Pages' 25 MiB: stopping." >&2; exit 1; }
+  # Cloudflare serves static assets up to 25 MiB.
+  (( $(stat -f %z "$ZIP") < 25 * 1024 * 1024 )) || { echo "$ZIP is over Cloudflare's 25 MiB for an asset: stopping." >&2; exit 1; }
   # The EdDSA signature and length, signed with the key in this Mac's Keychain.
   SIGNATURE=$("$SPARKLE_BIN/sign_update" "$ZIP")
   MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist" 2>/dev/null || echo "27.0")
