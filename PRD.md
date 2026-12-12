@@ -4,7 +4,7 @@
 
 Bin's first release should replace XLD for ripping the user's CDs. A disc goes in, and an album folder comes out that can be moved into the music library as it is: named and organized the way the library already is, tagged, with a cover, a cue sheet and a log that says how far the rip was proven. It is the fourth app in a family with [Blit](https://github.com/banastas/Blit), [Rune](https://github.com/banastas/Rune) and [Cue](https://github.com/floor1point2/Cue), and the companion to Cue, which plays what Bin rips.
 
-> **Status:** Draft 5, 2026-12-11. The app (delivery stage 6) is built and verified on the drive with both test discs: its rip of the first is bit-identical to stock XLD, and cancel and re-rip work from the window (see Delivery sequence). Next is acceptance (stage 7, G1-G10). Earlier the same day: stages 3 and 4 built in `bin` and BinKit and verified on the first test disc, and the mockups approved (stage 5). Earlier: proof of concept done and the drive constants set (DR2). V1 and V2 were run on 2026-12-11. XLD's core builds as `BinKit`, and `bin rip` ripped the first test disc with every track matching AccurateRip; and the same disc ripped in stock XLD the same day gave identical audio on all 12 tracks, so V2 is done. The name is Bin (decided 2026-12-11): from BIN/CUE, the classic disc-image pair, so Bin and Cue are a matched set. Redbook was the runner-up. This document defines product requirements and proposed acceptance tests, not an implemented or validated ripper. Following Blit, Rune and Cue, it is the living PRD: measurements and decisions get written back into it, with dates, as they happen. Anything marked *proposed* is a draft position that the user has not yet confirmed.
+> **Status:** Draft 6, 2026-12-12. Bin 0.0.1 is released: Developer ID signed, notarized, installed in /Applications, and published with Sparkle updates on an unlisted site, bin.floor1point2.com (see [Releases](#releases)). Not yet ripped with that build. Draft 5, 2026-12-11: the app (delivery stage 6) is built and verified on the drive with both test discs: its rip of the first is bit-identical to stock XLD, and cancel and re-rip work from the window (see Delivery sequence). Next is acceptance (stage 7, G1-G10). Earlier the same day: stages 3 and 4 built in `bin` and BinKit and verified on the first test disc, and the mockups approved (stage 5). Earlier: proof of concept done and the drive constants set (DR2). V1 and V2 were run on 2026-12-11. XLD's core builds as `BinKit`, and `bin rip` ripped the first test disc with every track matching AccurateRip; and the same disc ripped in stock XLD the same day gave identical audio on all 12 tracks, so V2 is done. The name is Bin (decided 2026-12-11): from BIN/CUE, the classic disc-image pair, so Bin and Cue are a matched set. Redbook was the runner-up. This document defines product requirements and proposed acceptance tests, not an implemented or validated ripper. Following Blit, Rune and Cue, it is the living PRD: measurements and decisions get written back into it, with dates, as they happen. Anything marked *proposed* is a draft position that the user has not yet confirmed.
 
 ---
 
@@ -23,7 +23,8 @@ Bin's first release should replace XLD for ripping the user's CDs. A disc goes i
 11. [Technical validation before committing to architecture](#technical-validation-before-committing-to-architecture)
 12. [Release acceptance](#release-acceptance)
 13. [Delivery sequence](#delivery-sequence)
-14. [Open questions](#open-questions)
+14. [Releases](#releases)
+15. [Open questions](#open-questions)
 
 ---
 
@@ -54,7 +55,7 @@ That sets the bar. Bin doesn't need XLD's range. It needs to produce rips that a
 - Moving the finished rip into the library. Blit does that, with its own verification.
 - Rewriting XLD's ripping logic in another language (considered 2026-12-11 and dropped: the risk is all in the part being kept).
 - Batch queues across several drives, and robot loaders.
-- Sale or public distribution. Bin is a personal tool; see [The ripping core](#the-ripping-core) on licensing.
+- Sale or public distribution. Bin is a personal tool; see [The ripping core](#the-ripping-core) on licensing. Its site is unlisted for that reason ([Releases](#releases)).
 
 ## Target platform
 
@@ -63,8 +64,8 @@ As Cue (Rune PRD §0, T1-T10), except where noted:
 - macOS 27 and later, Apple silicon only. Swift 6, SwiftUI with AppKit where needed, Xcode 27. No compatibility code.
 - **Engine package, app, CLI (T2).** `BinKit`, a local Swift package: the vendored ripping core as a C and Objective-C target, the rip sequence, metadata, and file naming as Swift libraries with unit tests, and a `bin` command-line tool. The app links it. The CLI exists first and is how the proof of concept is run.
 - **Not sandboxed.** Bin needs raw access to the optical drive and writes to a folder of the user's choosing.
-- **Distribution:** Developer ID signed and notarized for the user's own Macs. Sparkle and a site are not needed until Bin runs on more than one Mac (*proposed*).
-- **Dependencies (T7):** XLD's ripping core and cdparanoia (vendored source), libFLAC (built from source into the app, not taken from Homebrew). Nothing else is planned.
+- **Distribution:** Developer ID signed and notarized, with Sparkle updates from an unlisted site, as Cue's (the user, 2026-12-12; see [Releases](#releases)).
+- **Dependencies (T7):** XLD's ripping core and cdparanoia (vendored source), libFLAC (built from source into the app, not taken from Homebrew), and Sparkle for updates (Swift package, 2.10). *As of 2026-12-12:* libFLAC 1.5.0 and libogg are Homebrew's static libraries, linked into the binary; building them from source is still to do. Nothing else is planned.
 - **Persistence (T8):** preferences in `UserDefaults`; a rip history as JSON Lines in `~/Library/Application Support/Bin/`.
 
 ## The drive
@@ -122,7 +123,7 @@ About 5,000 lines of C and Objective-C. Not kept: the 5,151-line main controller
 1. `XLDAccurateRipChecker.m`: two `#import` lines removed, for `XLDecoderCenter.h` and `XLDController.h`. Nothing declared in either was used, and both belong to XLD's application (`7ff2bf2`).
 2. `XLDAccurateRipChecker.m`: the one line in `-init` that loaded `ARChecker.xib`, its progress window, is removed. The window's outlets stay nil, so the calls that drive it do nothing (`4b88d36`).
 
-That is all: no other vendored line is changed, and nothing in the read, re-read, jitter, cache or AccurateRip code (CR3). The rest of what was needed to compile is in the build settings, not the files (`0cc70be`). The core is compiled without ARC, with XLD's prefix header forced in, since SwiftPM has no prefix headers. `cachetest.c` is excluded because `XLDCDDARipper.m` includes it, as in XLD. The FLAC encoder is its own target with its own prefix header, as XLD built it as a plug-in. Its `XLDFormat` typedef can't share a target with the core's. `XLDCueParser` and `XLDDiscLayout` are vendored but not compiled: they need XLD's decoder plug-ins, and ripping never calls them. One symbol from XLD's `main.m`, `XLDDarkModeSupportEnabled`, is defined in Bin's bridge. libFLAC links from Homebrew for now (T7).
+That is all: no other vendored line is changed, and nothing in the read, re-read, jitter, cache or AccurateRip code (CR3). The rest of what was needed to compile is in the build settings, not the files (`0cc70be`). The core is compiled without ARC, with XLD's prefix header forced in, since SwiftPM has no prefix headers. `cachetest.c` is excluded because `XLDCDDARipper.m` includes it, as in XLD. The FLAC encoder is its own target with its own prefix header, as XLD built it as a plug-in. Its `XLDFormat` typedef can't share a target with the core's. `XLDCueParser` and `XLDDiscLayout` are vendored but not compiled: they need XLD's decoder plug-ins, and ripping never calls them. One symbol from XLD's `main.m`, `XLDDarkModeSupportEnabled`, is defined in Bin's bridge. libFLAC links from Homebrew for now (T7): dynamically until 2026-12-12, statically since (see [Releases](#releases)).
 
 **Bin's own code around the core** (V2, 2026-12-11): `BinXLD`, a small Objective-C bridge compiled like the core, does what `XLDController` and `XLDConverterTask` did around it, in the same order. It exists because XLD's headers expose C structs of retained objects and public instance variables, which Swift can't use. The `bin` tool in Swift holds the rip sequence.
 
@@ -276,7 +277,7 @@ Bin should feel like Cue's sibling: the same dark canvas, the same type, the sam
 
 ## Privacy
 
-Bin sends the disc's table of contents to MusicBrainz and AccurateRip to identify and verify it, and fetches the cover from the Cover Art Archive. Nothing else leaves the Mac: no file paths, no account, no analytics. Offline, Bin still rips (MD3).
+Bin sends the disc's table of contents to MusicBrainz and AccurateRip to identify and verify it, and fetches the cover from the Cover Art Archive. A copy installed in /Applications also asks bin.floor1point2.com for updates once a day (Sparkle; Settings turns it off). Sparkle's system profile is off, so the request carries only what any HTTP request does. Nothing else leaves the Mac: no file paths, no account, no analytics. Offline, Bin still rips (MD3).
 
 ## Technical validation before committing to architecture
 
@@ -322,7 +323,7 @@ As Blit and Cue (T3): spikes first, each with a "done when" line, results writte
 
    *Requirements found wanting, 2026-12-11:* RP4 didn't say what an AccurateRip mismatch with two clean, agreeing reads is; now decided (see RP4). OUT10's "offers to resume" isn't built: `bin` only lists and removes unfinished rips. OUT4 assumes an editable name before the rip; the command line can only take flags, so it waits for the app. MD1: this disc's disc ID isn't in MusicBrainz, so lookups depend on the fuzzy TOC search, which may offer wrong releases for other discs; worth submitting disc IDs as discs are ripped. MusicBrainz answered "busy" (503) several times to the generic User-Agent; Bin retries, but a lookup can take a minute.
 5. **Mockups.** The window's states and the instrument, settled with the user (B1-B11). **Approved 2026-12-11.** Nine screens, kept in `design/mockups/` as HTML and PNG and on a private canvas ([Bin: mockups](https://claude.ai/artifact/Xwh1kjYFLayDxMt5A8wPJD)): no disc, disc read, choose a release, ripping, done (accurate, consistent, suspect), wrong drive, and a sheet of palette, type and glyphs. Built from Cue's theme values. The window is 920 by 660 with a 40-point title strip, the cover and fields on the left, tracks on the right, and the instrument along the bottom; each track row carries its own cells (B7). The second and third rows of the release picker are invented examples. Not mocked: Settings (stock macOS) and the app icon.
-6. **The app.** The interface over the finished engine. **Built 2026-12-11.** SwiftUI, macOS 27, Swift 6, Apple silicon, not sandboxed, in a hand-written `Bin.xcodeproj` over the BinKit package as Cue's is; `scripts/build-bin.sh` builds it (signed to run locally only, hardened runtime off so the Homebrew libFLAC loads), `scripts/check.sh` runs the tests and the build. Fonts (Silkscreen, VT323) and their OFL texts copied from Cue under Bin's own names. The engine gained a progress interface only: per-block counts XLD already keeps (done, re-reads, failures), passed up through Bin's bridge to a reporter; XLD's read, re-read, jitter, cache and AccurateRip code is unchanged (CR3). All drive work runs on one thread of its own (XLD's AccurateRip lookup runs a run loop), the window on the main thread (T5); disc insertion and removal come from DiskArbitration and the drive from IOKit notifications, not polling. Debug builds take `-BinState <state>` to show any screen from fixed data without touching the drive, `-BinSnapshot <png>` to draw the window to a file and quit, and `-BinRipLocation <folder>` to rip somewhere for one run without saving it.
+6. **The app.** The interface over the finished engine. **Built 2026-12-11.** SwiftUI, macOS 27, Swift 6, Apple silicon, not sandboxed, in a hand-written `Bin.xcodeproj` over the BinKit package as Cue's is; `scripts/build-bin.sh` builds it (signed to run locally only, hardened runtime off so the Homebrew libFLAC loads; since 2026-12-12 Release builds are signed with the team and the hardened runtime, and libFLAC is linked statically: see [Releases](#releases)), `scripts/check.sh` runs the tests and the build. Fonts (Silkscreen, VT323) and their OFL texts copied from Cue under Bin's own names. The engine gained a progress interface only: per-block counts XLD already keeps (done, re-reads, failures), passed up through Bin's bridge to a reporter; XLD's read, re-read, jitter, cache and AccurateRip code is unchanged (CR3). All drive work runs on one thread of its own (XLD's AccurateRip lookup runs a run loop), the window on the main thread (T5); disc insertion and removal come from DiskArbitration and the drive from IOKit notifications, not polling. Debug builds take `-BinState <state>` to show any screen from fixed data without touching the drive, `-BinSnapshot <png>` to draw the window to a file and quit, and `-BinRipLocation <folder>` to rip somewhere for one run without saving it.
 
    *Verified on the drive, 2026-12-11,* driving the window as a person would (clicks and keys, rips into `rips/app`):
    - No disc: the drive found by name and firmware, "Insert a CD".
@@ -344,6 +345,22 @@ As Blit and Cue (T3): spikes first, each with a "done when" line, results writte
    *Not checked:* Reduce Motion (left out, the user's call, 2026-12-12) and a real wrong drive (DR1), which needs another drive.
 7. **Acceptance.** G1 to G10. *Where it stands, 2026-12-11:* G1 has one disc of ten (the first test disc, bit-identical); the second disc has no stock XLD rip to compare. G2 holds on both discs so far. G3 has a real SUSPECT (the second disc), though not from a known-damaged disc. G7 has cancel from the window and Ctrl-C from `bin`; force-quit and pulling the cable are not run. G4, G5, G6, G8, G9 and G10 are not run on the drive.
 
+## Releases
+
+Set up 2026-12-12, at the user's request, as Cue's (Cue PRD › Releases): an app installed from a notarized zip that updates itself through Sparkle from its own site.
+
+- **Version and build.** The version is `Bin.version` in BinKit (`0.0.1`), the one the log and the `ENCODER` tag give, and `MARKETING_VERSION` must match it. The build number is the release's time (`YYYYMMDDHHMM`), as Cue's, so each release is newer than the last; development builds are `1`. Until then the app's bundle carried XLD's version strings (`20250302`, `r663 core, in Bin 0.0.1`), which Sparkle can't compare. Bin already rewrote the log's first line and the tag, so the only other place the build shows is the User-Agent of XLD's AccurateRip request, now `XLD/<build>`.
+- **Signing.** Release builds sign with the team (F87BNUZAVJ) and the hardened runtime. `scripts/release.sh` archives, exports with Developer ID, notarizes with the family's `blit-notary` profile, staples, and zips. Debug builds are still signed to run locally only.
+- **Updates.** Sparkle 2.10. The feed is `https://bin.floor1point2.com/appcast.xml`; updates are signed with the family's EdDSA key (Blit's, Sparkle's default Keychain account, which Cue's and Rune's are signed with too), whose public half is `SUPublicEDKey` in `Support/Info.plist`. Only a Release copy in /Applications runs the updater. It checks once a day; Bin › Check for Updates… checks now; Settings shows the version and turns the daily check off.
+- **The site.** bin.floor1point2.com: one page with a Download button, the feed and the current zip, in Bin's palette and type, with the approved "done, accurate" mockup as its picture (`site/`, described in `site/README.md`). Unlisted, because public distribution waits on the licensing review ([The ripping core](#the-ripping-core)): `noindex` on every response, `robots.txt` closed, not in floor1point2.com's `apps.json`. The download itself is public to anyone with the link. Hosted on Cloudflare as the Worker `bin` serving `site/` as static assets (`wrangler.jsonc`; wrangler now makes a new Pages project this way), deployed from this Mac by `release.sh`, not from git.
+- **Publishing.** `PUBLISH=1 NOTES="…" scripts/release.sh` needs a clean tree, checks that the Keychain's Sparkle key is the one in the app, builds, notarizes, signs the zip, writes `site/appcast.xml` and `site/downloads/`, deploys, and commits those two. `INSTALL=1` also replaces /Applications/Bin.app. It stops if the app links any library outside itself and macOS.
+
+*Releases so far:*
+- **0.0.1 (202612120643), 2026-12-12: failed at launch.** It loaded libFLAC from `/opt/homebrew`; the hardened runtime refuses a library signed by another team, so dyld stopped it ("Library not loaded … different Team IDs"). Only ever installed on this Mac; replaced the same day.
+- **0.0.1 (202612120707), 2026-12-12.** libFLAC and libogg linked statically. BinKit's tests pass (63, including FLAC encode and decode). Notarized and accepted by Gatekeeper, installed in /Applications, opens (the user). The live feed and both zips were checked against the build, and the signature verifies with the family key.
+
+*Not checked with the release build:* a rip. It is the first build under the hardened runtime, so the drive (IOKit and DiskArbitration), AccurateRip, MusicBrainz and the cover need one rip from /Applications. Notifications (B10): a Release build run from `build/release/` still logged "Notifications are not allowed for this application" on 2026-12-12; to be tried from /Applications.
+
 ## Open questions
 
 1. **Track file names.** `NN. Title.flac`, and `NN. Artist - Title.flac` when track artists differ (the proposal, matching the newest albums in the library), or `NN - Artist - Title.flac` throughout (the most common form in the library, by 26 albums)?
@@ -359,7 +376,7 @@ As Blit and Cue (T3): spikes first, each with a "done when" line, results writte
 11. **CUETools Database.** A second verification database that can also repair some errors. XLD has no support for it, so it would be new code. Worth it after the first release?
 12. **cd.banast.as.** Should a finished rip tell the CD catalog site that the disc has been ripped, and how well?
 13. **A rip history.** A list of what Bin has ripped and each album's outcome, or is the folder and its log enough?
-14. **More than one Mac.** Will the SuperDrive only ever be used on this Mac? If not, Bin needs a release process like Cue's.
+14. **More than one Mac.** Will the SuperDrive only ever be used on this Mac? *2026-12-12:* the release process exists now ([Releases](#releases)), so another Mac can install and update Bin. The drive lock (DR1) still ties ripping to this one drive.
 
 ### Decided
 
@@ -371,3 +388,4 @@ As Blit and Cue (T3): spikes first, each with a "done when" line, results writte
 - **The rip location is a setting; Bin doesn't rip straight to the library** (the user, 2026-12-11).
 - **Organization follows the existing library; design follows Cue** (the user, 2026-12-11).
 - **The repository is private, under floor1point2** (2026-12-11).
+- **Releases as Cue's: Developer ID, notarized, Sparkle updates signed with the family key, from bin.floor1point2.com** (the user, 2026-12-12). The site is unlisted until the licensing review.
