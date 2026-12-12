@@ -40,6 +40,7 @@ struct BinApp: App {
         if let path = UserDefaults.standard.string(forKey: "BinRipLocation") { BinApp.model.config.ripLocation = path }
         #endif
         BinApp.model.start()
+        _ = Updates.shared   // starts the daily check in an installed copy
     }
 
     var body: some Scene {
@@ -55,6 +56,10 @@ struct BinApp: App {
         .defaultSize(width: 920, height: 660)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updates.shared.checkNow() }
+                    .disabled(!Updates.shared.canCheck)
+            }
             CommandMenu("Disc") {
                 // Return is the Rip button's own (the window's default button), not the menu's: a menu key
                 // equivalent would take Return from the fields being edited.

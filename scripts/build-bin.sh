@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the app into build/DerivedData, as Cue's scripts/build-cue.sh does, and makes sure it's the sources as
 # they are: if any Swift source is newer than the app after the build, it builds again from a fresh build database.
-# Signed to run locally only (no signing or notarising yet: PRD › Target platform).
+# Debug is signed to run locally only; Release with the team's Apple Development certificate and the hardened
+# runtime, as scripts/release.sh exports it with Developer ID.
 #   scripts/build-bin.sh [debug|release]
 set -euo pipefail
 cd "$(dirname "$0")/.."

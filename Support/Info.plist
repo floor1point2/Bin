@@ -2,11 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <!--
-  Merged into the generated Info.plist. As the bin tool's (BinKit/Sources/bin/Info.plist): XLD's log header and its
-  AccurateRip requests read CFBundleShortVersionString and CFBundleVersion from the main bundle (MARKETING_VERSION
-  and CURRENT_PROJECT_VERSION in the project), and AccurateRip serves its database over plain HTTP only.
+  Merged into the generated Info.plist. AccurateRip serves its database over plain HTTP only. The app's version is
+  Bin's own (MARKETING_VERSION, as Bin.version in BinKit; the build number is the release's time, from
+  scripts/release.sh): XLD's log header and FLAC ENCODER tag, which read the main bundle's, are rewritten by Bin
+  (RipSummary), so only the AccurateRip request's User-Agent ("XLD/<build>") carries it.
+
+  Updates through Sparkle, as Cue's: an installed Bin checks https://bin.floor1point2.com/appcast.xml once a day and
+  installs updates signed with the family's EdDSA key (Blit's, which Cue's and Rune's are signed with too).
 -->
 <dict>
+	<key>SUFeedURL</key>
+	<string>https://bin.floor1point2.com/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>/4WEfxb0faJLR2dnRoeQ2z3ym2syLxUzmOZSffgOkI4=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>

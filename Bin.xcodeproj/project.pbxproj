@@ -11,6 +11,7 @@
 		B1B1C0DE00000000000000A2 /* BinMetadata in Frameworks */ = {isa = PBXBuildFile; productRef = B1B1C0DE00000000000000B2 /* BinMetadata */; };
 		B1B1C0DE00000000000000A3 /* BinNaming in Frameworks */ = {isa = PBXBuildFile; productRef = B1B1C0DE00000000000000B3 /* BinNaming */; };
 		B1B1C0DE00000000000000A4 /* XLDCore in Frameworks */ = {isa = PBXBuildFile; productRef = B1B1C0DE00000000000000B4 /* XLDCore */; };
+		B1B1C0DE00000000000000A5 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = B1B1C0DE00000000000000B5 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +35,7 @@
 				B1B1C0DE00000000000000A2 /* BinMetadata in Frameworks */,
 				B1B1C0DE00000000000000A3 /* BinNaming in Frameworks */,
 				B1B1C0DE00000000000000A4 /* XLDCore in Frameworks */,
+				B1B1C0DE00000000000000A5 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -80,6 +82,7 @@
 				B1B1C0DE00000000000000B2 /* BinMetadata */,
 				B1B1C0DE00000000000000B3 /* BinNaming */,
 				B1B1C0DE00000000000000B4 /* XLDCore */,
+				B1B1C0DE00000000000000B5 /* Sparkle */,
 			);
 			productName = Bin;
 			productReference = B1B1C0DE00000000000000C1 /* Bin.app */;
@@ -111,6 +114,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				B1B1C0DE0000000000000401 /* XCLocalSwiftPackageReference "BinKit" */,
+				B1B1C0DE0000000000000402 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B1B1C0DE00000000000000F1 /* Products */;
@@ -150,7 +154,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = "r663 core, in Bin 0.0.1";
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -162,7 +166,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 20250302;
+				MARKETING_VERSION = 0.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = floor1point2.Bin;
 				PRODUCT_NAME = Bin;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -173,12 +177,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = "r663 core, in Bin 0.0.1";
-				DEVELOPMENT_TEAM = "";
-				ENABLE_HARDENED_RUNTIME = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = F87BNUZAVJ;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Support/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Bin;
@@ -188,7 +192,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 20250302;
+				MARKETING_VERSION = 0.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = floor1point2.Bin;
 				PRODUCT_NAME = Bin;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -268,7 +272,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		B1B1C0DE0000000000000402 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		B1B1C0DE00000000000000B5 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B1B1C0DE0000000000000402 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
 		B1B1C0DE00000000000000B1 /* BinRip */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BinRip;
