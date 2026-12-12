@@ -192,7 +192,8 @@ struct TrackRow: View {
             if showsCells {
                 PixelCells(states: cells, label: "Track \(track.number) read", spokenValue: spokenProgress)
                     .frame(width: 154)
-                status.frame(minWidth: 132, alignment: .trailing)
+                // One width for every row, so the cells line up down the list whatever the status says.
+                status.lineLimit(1).minimumScaleFactor(0.8).frame(width: 132, alignment: .trailing)
             }
             Text(clock(samples: track.length)).terminal(16, BinColor.dim).frame(width: 44, alignment: .trailing)
                 .accessibilityLabel("length \(clock(samples: track.length))")
@@ -265,8 +266,11 @@ struct TrackRow: View {
             if f.vouchedForByAccurateRip {
                 outcomeLabel(.check, BinColor.accent, "Accurate (\(f.accurateRipConfidence))", BinColor.soft)
             } else {
-                Text(f.accurateRipMismatch ? "AR mismatch · read again" : f.accurateRipStatus == 1 ? "Not in AR · read again" : "Read again")
-                    .terminal(16, BinColor.dim)
+                // Waiting for its second read (RP3), after the other tracks; the reason goes to VoiceOver and the tooltip.
+                let why = f.accurateRipMismatch ? "doesn't match AccurateRip" : f.accurateRipStatus == 1 ? "not in AccurateRip" : "not proven yet"
+                Text("Read again").terminal(16, BinColor.dim)
+                    .help("To be read a second time: \(why)")
+                    .accessibilityLabel("To be read a second time, \(why)")
             }
         case .outcome(let v, let f):
             switch v.outcome {

@@ -444,7 +444,11 @@ final class RipModel {
 
     private func trackRead(_ r: TrackReadResult) {
         rows[r.track] = .read(r.facts)
-        if currentTrack == r.track { currentTrack = nil }
+        if currentTrack == r.track {
+            currentTrack = nil
+            // Between tracks XLD checks the one just read and seeks; say so rather than fall back to the start line.
+            stage = "Track \(trackNumber(r.track)) " + (r.pass == .copy ? "read" : "read twice") + " · \(reReads) re-read\(reReads == 1 ? "" : "s")"
+        }
     }
 
     /// Seconds left: the copy still to read at the rip's own pace so far.
@@ -561,7 +565,8 @@ final class RipModel {
         if let i = report.tracks.firstIndex(where: { $0.number == r.number }) {
             if r.replaced {
                 report.tracks[i].verdict = r.new
-                rows[r.number] = .outcome(r.new, report.tracks[i].facts)
+                report.tracks[i].facts = r.facts
+                rows[r.number] = .outcome(r.new, r.facts)
             } else {
                 map.tracks[r.number] = previous
                 rows[r.number] = previousRow
@@ -664,14 +669,21 @@ struct DoneSummary {
         case .suspect:
             let bad = tracks.filter { $0.verdict.outcome == .suspect }
             let which = bad.count == 1 ? "Track \(trackNumber(bad[0].number))" : "Tracks " + bad.map { trackNumber($0.number) }.joined(separator: ", ")
-            let unresolved = bad.reduce(0) { $0 + Int($1.facts.skipped) + Int($1.facts.inconsistency) }
-            let why: String
-            if unresolved > 0 { why = "\(unresolved) sector\(unresolved == 1 ? "" : "s") unresolved · clean the disc and re-rip" }
-            else if bad.contains(where: { $0.facts.testCRC32 != nil && $0.facts.testCRC32 != $0.facts.crc32 }) { why = "two reads disagree · clean the disc and re-rip" }
-            else if bad.contains(where: { $0.facts.accurateRipMismatch }) { why = "doesn't match AccurateRip · clean the disc and re-rip" }
-            else { why = bad.first?.verdict.reasons.first ?? "not proven" }
+            // Each track's own reason, most serious first: two SUSPECT tracks can be SUSPECT for different reasons
+            // (the second test disc: track 4's reads disagree, track 7's agree but miss AccurateRip).
+            func reason(_ t: TrackReport) -> String {
+                let n = Int(t.facts.skipped) + Int(t.facts.inconsistency)
+                if n > 0 { return "\(n) sector\(n == 1 ? "" : "s") unresolved" }
+                if t.facts.testCRC32 != nil, t.facts.testCRC32 != t.facts.crc32 { return "two reads disagree" }
+                if t.facts.accurateRipMismatch { return "no AccurateRip match" }
+                return t.verdict.reasons.first ?? "not proven"
+            }
+            var reasons: [String] = []
+            for t in bad where !reasons.contains(reason(t)) { reasons.append(reason(t)) }
+            let why = reasons.count == 1 ? reasons[0] + " · clean the disc and re-rip" : reasons.joined(separator: ", ")
             line = "\(which) · \(why)"
-            body = "\(which) SUSPECT: " + (bad.first?.verdict.reasons.joined(separator: "; ") ?? "") + ". The folder is marked [SUSPECT]."
+            body = bad.map { "Track \(trackNumber($0.number)) SUSPECT: " + $0.verdict.reasons.joined(separator: "; ") + "." }.joined(separator: " ")
+                + " The folder is marked [SUSPECT]."
         }
     }
 }
