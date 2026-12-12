@@ -309,10 +309,12 @@ public final class Ripper {
         else { summary.notes.insert("Metadata: \(album.source.rawValue)", at: 0) }
         summary.notes.append(cover == nil ? "No cover" : "Cover: \(cover!.width)×\(cover!.height)\(cover!.resized ? ", scaled down" : "") from the Cover Art Archive")
         summary.tracks = report.tracks.map { tr in
-            var detail = tr.accurateRipText
-            if tr.facts.testCRC32 != nil { detail += tr.facts.testCRC32 == tr.facts.crc32 ? ", second read agrees" : ", second read disagrees" }
-            if !tr.verdict.reasons.isEmpty && tr.verdict.outcome != .consistent { detail += "; " + tr.verdict.reasons.joined(separator: "; ") }
-            else if tr.verdict.outcome == .consistent { detail = tr.verdict.reasons.joined(separator: "; ") + (tr.facts.testCRC32 != nil ? ", second read agrees" : "") }
+            var detail: String
+            switch tr.verdict.outcome {
+            case .accurate: detail = tr.accurateRipText
+            case .consistent: detail = tr.verdict.reasons.joined(separator: "; ") + ", second read agrees"
+            case .suspect: detail = tr.verdict.reasons.joined(separator: "; ")
+            }
             return RipSummary.Track(number: tr.number, outcome: tr.verdict.outcome, crc32: tr.facts.crc32, detail: detail)
         }
 
