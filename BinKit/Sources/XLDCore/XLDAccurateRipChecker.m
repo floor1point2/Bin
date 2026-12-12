@@ -46,7 +46,6 @@ static int intSort(id num1, id num2, void *context)
 {
 	unsigned int i, k, value;
 	[super init];
-	if([NSThread isMultiThreaded]) [NSBundle loadNibNamed:@"ARChecker" owner:self];
 	detectedOffset = [[NSMutableDictionary alloc] init];
 	trackList = [[NSMutableArray alloc] init];
 	preTrackSamples = calloc(1,588*4*2*sizeof(int));
