@@ -15,7 +15,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>20250302</string>
 	<key>CFBundleVersion</key>
-	<string>r663 core, in Bin 0.0.1</string>
+	<string>r663 core, in Bin 0.0.2</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>

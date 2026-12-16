@@ -166,7 +166,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.0.1;
+				MARKETING_VERSION = 0.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = floor1point2.Bin;
 				PRODUCT_NAME = Bin;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -192,7 +192,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.0.1;
+				MARKETING_VERSION = 0.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = floor1point2.Bin;
 				PRODUCT_NAME = Bin;
 				SWIFT_EMIT_LOC_STRINGS = YES;
