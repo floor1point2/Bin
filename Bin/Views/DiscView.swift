@@ -89,7 +89,9 @@ struct AlbumPanel: View {
     }
 }
 
-/// A label in pixel capitals and the value in SF Pro, editable in place, over a hairline.
+/// A label in pixel capitals and the value in SF Pro, editable in place, over a hairline. A long value wraps to a
+/// second line rather than being cut off mid-word ("Downsizing the American D", 2026-12-15); a line break typed or
+/// pasted into it is taken out, since every field is one line in the tags and the folder name.
 struct Field: View {
     let label: String
     @Binding var text: String
@@ -100,7 +102,10 @@ struct Field: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(label).pixelLabel(9).frame(width: 56, alignment: .leading)
             VStack(spacing: 3) {
-                TextField(label, text: $text, prompt: Text(placeholder).foregroundStyle(BinColor.dim))
+                TextField(label, text: Binding(get: { text }, set: { text = $0.replacingOccurrences(of: "\n", with: " ") }),
+                          prompt: Text(placeholder).foregroundStyle(BinColor.dim), axis: .vertical)
+                    .lineLimit(1...2)
+                    .fixedSize(horizontal: false, vertical: true)   // the height of its lines, not one line's
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .foregroundStyle(BinColor.bright)

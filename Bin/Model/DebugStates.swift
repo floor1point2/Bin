@@ -1,7 +1,7 @@
 // Debug only: every state of the window from fixed data, to see and screenshot the states a real disc can't
 // easily reach (wrong drive, consistent, suspect, several releases), against design/mockups. Driven by launch
 // arguments, as Cue's harnesses are:
-//   Bin.app/Contents/MacOS/Bin -BinState done-suspect [-BinSnapshot /path/to.png]
+//   Bin.app/Contents/MacOS/Bin -BinState done-suspect [-BinSnapshot /path/to.png] [-BinAlbum "A long title"]
 // States: no-drive, no-disc, disc-read, choose-release, ripping, done-accurate, done-consistent, done-suspect,
 // wrong-drive. With -BinState the drive and the disc are not watched: nothing touches the drive.
 
@@ -33,6 +33,8 @@ enum DebugStates {
             a.albumArtist = "Tree"; a.albumArtistForFolder = "Tree"; a.album = "Plant a Tree or Die"
             a.originalYear = "1994"; a.date = "1994"; a.genre = "Alternative Rock"; a.releaseID = "044ba5bf"
             a.tracks = titles.enumerated().map { TrackMetadata(number: $0.offset + 1, title: $0.element, artist: "Tree") }
+            // -BinAlbum: another album title, to see how a long one lays out.
+            if let title = UserDefaults.standard.string(forKey: "BinAlbum") { a.album = title }
             m.album = a
             m.map = DiscReadMap(lengths: Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, $0.length) }))
             m.rows = Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, RowState.waiting) })
