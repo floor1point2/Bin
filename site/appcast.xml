@@ -6,13 +6,13 @@
     <description>Updates for Bin</description>
     <language>en</language>
     <item>
-      <title>Bin 0.0.2</title>
-      <pubDate>Wed, 16 Dec 2026 01:42:25 +0000</pubDate>
-      <sparkle:version>202612151741</sparkle:version>
-      <sparkle:shortVersionString>0.0.2</sparkle:shortVersionString>
+      <title>Bin 0.0.3</title>
+      <pubDate>Wed, 16 Dec 2026 22:59:59 +0000</pubDate>
+      <sparkle:version>202612161458</sparkle:version>
+      <sparkle:shortVersionString>0.0.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[<p>Long album names wrap onto a second line instead of being cut off.</p>]]></description>
-      <enclosure url="https://bin.floor1point2.com/downloads/Bin-0.0.2-202612151741.zip" type="application/octet-stream" sparkle:edSignature="O5FBrcStTbVJruIrEar2AomouSyMN7dViAsSnrg/y0PRjQaLf0KyNNdyTNGWMAb2RXA9bf2hJP5DQ1JxnhdmDw==" length="1721651" />
+      <description><![CDATA[<p>AccurateRip is checked once the samples after each track are read, so other pressings match as they should. Re-rip keeps its place when the disc comes back, can take several tracks in a row, and cleans up if it stops. Sets pick the right disc. The lookup no longer holds up Eject and can be skipped. Time left counts second reads. Disc N of M, and layout fixes for long names.</p>]]></description>
+      <enclosure url="https://bin.floor1point2.com/downloads/Bin-0.0.3-202612161458.zip" type="application/octet-stream" sparkle:edSignature="4zr6utXx18n7ZSFouC/iCJJDdNZ+oRVpkfU03DvOo9fFnsyFqZIZnkCZ3QoZanhxFtRBcd4kJXic0ZVNToeeCQ==" length="1758768" />
     </item>
   </channel>
 </rss>
