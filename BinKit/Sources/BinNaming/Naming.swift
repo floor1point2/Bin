@@ -50,6 +50,24 @@ public enum Naming {
     /// `Disc N`, not zero-padded (OUT7).
     public static func discFolder(_ disc: Int) -> String { "Disc \(disc)" }
 
+    /// Whether a folder's name is a disc folder's: `Disc N`, or `Disc N M`
+    /// as Keep Both numbers a second rip of one. Not an album that happens
+    /// to start with the word ("Disc Jockey . Album (1999)").
+    public static func isDiscFolder(_ name: String) -> Bool {
+        let parts = name.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 2 || parts.count == 3, parts[0] == "Disc" else { return false }
+        return parts.dropFirst().allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+    }
+
+    /// The most bytes an album folder's name may take before anything is
+    /// added to it: the suspect suffix and Keep Both's number (" 99") must
+    /// still fit in 255 (a 255-byte name failed when the rip turned out
+    /// suspect, after the whole disc was read).
+    public static let albumFolderMaxBytes = 255 - suspectSuffix.utf8.count - 4
+    /// The same for the cue sheet's and the log's base name, with room for
+    /// ".cue" and ".log".
+    public static let sidecarMaxBytes = 255 - 4
+
     /// `NN. Title.flac`, or `NN. Artist - Title.flac` when track artists
     /// differ; three digits on a disc with 100 tracks or more (OUT6).
     public static func trackFile(number: Int, trackCount: Int, title: String, artist: String?) -> String {
@@ -111,7 +129,9 @@ public enum Naming {
         if name.utf8.count <= maxBytes { return name }
         var stem = name
         var ext = ""
-        if let dot = name.lastIndex(of: "."), name.distance(from: dot, to: name.endIndex) <= 6 {
+        // An extension is a few letters or digits after the last dot, not "Vol. 2".
+        if let dot = name.lastIndex(of: "."), name.distance(from: dot, to: name.endIndex) <= 6,
+           name[name.index(after: dot)...].allSatisfy({ $0.isLetter || $0.isNumber }), name.index(after: dot) != name.endIndex {
             stem = String(name[..<dot])
             ext = String(name[dot...])
         }

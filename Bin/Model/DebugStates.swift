@@ -35,6 +35,10 @@ enum DebugStates {
             a.tracks = titles.enumerated().map { TrackMetadata(number: $0.offset + 1, title: $0.element, artist: "Tree") }
             // -BinAlbum: another album title, to see how a long one lays out.
             if let title = UserDefaults.standard.string(forKey: "BinAlbum") { a.album = title }
+            // -BinArtist, -BinDiscs: a long artist, and a set of several discs (this one is disc 2).
+            if let artist = UserDefaults.standard.string(forKey: "BinArtist") { a.albumArtist = artist; a.albumArtistForFolder = artist }
+            let discs = UserDefaults.standard.integer(forKey: "BinDiscs")
+            if discs > 1 { a.discTotal = discs; a.discNumber = 2 }
             m.album = a
             m.map = DiscReadMap(lengths: Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, $0.length) }))
             m.rows = Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, RowState.waiting) })
@@ -98,6 +102,9 @@ enum DebugStates {
         case "ripping":
             fill()
             for n in 1...6 { read(n); m.rows[n] = .read(accurate()) }
+            // Track 6 is read but AccurateRip hasn't been asked about it yet (it waits for track 7's first samples).
+            var waiting = TrackFacts(); waiting.accurateRipSettled = false; waiting.crc32 = 1; waiting.decodedCRC32 = 1
+            m.rows[6] = .read(waiting)
             read(7, to: 0.5, reReadsAt: [0.2, 0.235])
             m.rows[7] = .reading(.copy)
             m.currentTrack = 7
@@ -131,7 +138,14 @@ enum DebugStates {
                 }
             }
             m.elapsed = 512
+            // -BinSuspects 2: track 4 too, as the second test disc (two reads that disagree).
+            let two = UserDefaults.standard.integer(forKey: "BinSuspects") > 1
             report { n in
+                if two, n == 4 {
+                    var f = TrackFacts(); f.accurateRipStatus = 4; f.crc32 = 1; f.testCRC32 = 2; f.decodedCRC32 = 1
+                    f.otherTracksMatchAccurateRip = true
+                    return (Outcomes.verdict(f), f)
+                }
                 guard n == 9 else { return (Verdict(outcome: .accurate, reasons: []), accurate()) }
                 var f = TrackFacts(); f.accurateRipStatus = 4; f.inconsistency = 14; f.crc32 = 1; f.testCRC32 = 2; f.decodedCRC32 = 1
                 f.otherTracksMatchAccurateRip = true
@@ -141,6 +155,17 @@ enum DebugStates {
             m.drive = DriveIdentity(vendor: "Pioneer", product: "DVR-TS08", revision: "Q81D")
             m.mechanism = DriveIdentity(vendor: "PIONEER", product: "DVD-RW  DVRTS08", revision: "Q81D")
             m.screen = .wrongDrive
+        case "wrong-mechanism":
+            // Another Apple SuperDrive: the same name outside, an earlier mechanism inside.
+            m.mechanism = DriveIdentity(vendor: "HL-DT-ST", product: "DVDRW  GX40N", revision: "RQ00")
+            m.screen = .wrongDrive
+        case "looking-up":
+            fill()
+            m.album = AlbumMetadata()
+            m.album.tracks = tracks.map { TrackMetadata(number: $0.number, title: "", artist: "") }
+            m.lookingUp = true
+            m.discLine = "12 tracks · 33:43 · looking up MusicBrainz"
+            m.screen = .reading
         default:
             return false
         }

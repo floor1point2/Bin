@@ -146,7 +146,7 @@ func lookUpMetadata(_ disc: OpenDisc, _ args: Args) throws -> AlbumMetadata {
             }
         }
     }
-    var album = try mb.album(releaseID: releaseID!, discID: discID, trackCount: trackCount)
+    var album = try mb.album(releaseID: releaseID!, discID: discID, trackCount: trackCount, toc: disc.toc)
     if album.tracks.count != trackCount {
         print("Note: the release lists \(album.tracks.count) tracks on this disc; the disc has \(trackCount).")
     }
@@ -306,7 +306,8 @@ func reripCommand(_ args: Args) throws -> Int32 {
     defer { disc.close(eject: ejectAtEnd) }
     // An album folder with Disc N folders: pick the one ripped from this disc.
     let fm = FileManager.default
-    let subs = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("Disc ") }
+    let subs = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { Naming.isDiscFolder($0.lastPathComponent) }
+        .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     if !subs.isEmpty {
         let id = disc.accurateRipID.string
         guard let match = subs.first(where: { d in AlbumState.logs(in: d).contains { (try? String(contentsOf: $0, encoding: .utf8))?.contains("AccurateRip disc ID : \(id)") == true } }) else {
@@ -320,7 +321,20 @@ func reripCommand(_ args: Args) throws -> Int32 {
     installCancelHandler()
     let awake = StayAwake(reason: "Bin is ripping a CD")
     defer { awake.release() }
-    let r = try Ripper(disc: disc, reporter: Console()).rerip(discFolder: folder, track: n, options: options)
+    // A track whose first read failed has no file to take its tags from: the release named in the log gives them.
+    var album: AlbumMetadata?
+    let prefix = String(format: disc.audioTracks.count >= 100 ? "%03d. " : "%02d. ", n)
+    let hasFile = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+        .contains { $0.pathExtension == "flac" && $0.lastPathComponent.hasPrefix(prefix) }
+    if !hasFile, let log = AlbumState.logs(in: folder).first, let text = try? String(contentsOf: log, encoding: .utf8),
+       let line = text.components(separatedBy: "\n").first(where: { $0.contains("Metadata: MusicBrainz release ") }),
+       let id = line.components(separatedBy: "MusicBrainz release ").last?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
+        print("Track \(n) wasn't written the first time; its name and tags come from MusicBrainz release \(id).")
+        album = try? MusicBrainzClient().album(releaseID: id, discID: disc.musicBrainzDiscID, trackCount: disc.audioTracks.count, toc: disc.toc)
+        album?.discID = disc.musicBrainzDiscID
+    }
+    let console = Console()   // held here: the ripper's was once its only owner, and a weak one
+    let r = try Ripper(disc: disc, reporter: console).rerip(discFolder: folder, track: n, album: album, options: options)
     print("Track \(n): earlier \(r.old?.description ?? "unknown"), this read \(r.new.outcome)" +
           (r.new.reasons.isEmpty ? "" : " (\(r.new.reasons.joined(separator: "; ")))"))
     print(r.replaced ? "The new rip replaced the earlier one (moved to the Trash)." : "The earlier rip is as good or better; kept it.")

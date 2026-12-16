@@ -84,4 +84,23 @@ import Testing
         #expect(n.utf8.count <= 255)
         #expect(n.hasSuffix(".flac"))
     }
+    // A name at the limit left no room for what is added to it afterwards: the rip failed once the disc was read.
+    @Test func roomForWhatIsAdded() {
+        let folder = Naming.fileSystemName(String(repeating: "word ", count: 80) + "(1999)", maxBytes: Naming.albumFolderMaxBytes)
+        #expect((folder + Naming.suspectSuffix + " 12").utf8.count <= 255)
+        let sidecar = Naming.fileSystemName(String(repeating: "é", count: 200), maxBytes: Naming.sidecarMaxBytes)
+        #expect((sidecar + ".cue").utf8.count <= 255)
+    }
+    @Test func aDotInANameIsNotAnExtension() {
+        let name = String(repeating: "word ", count: 60) + "Vol. 2"
+        #expect(!Naming.shortened(name, maxBytes: 100).hasSuffix(". 2"))
+    }
+    @Test func discFolders() {
+        #expect(Naming.isDiscFolder("Disc 1"))
+        #expect(Naming.isDiscFolder("Disc 12"))
+        #expect(Naming.isDiscFolder("Disc 1 2"))   // Keep Both
+        #expect(!Naming.isDiscFolder("Disc Jockey . Album (1999)"))
+        #expect(!Naming.isDiscFolder("Disc"))
+        #expect(!Naming.isDiscFolder("Disc 1 [SUSPECT]"))
+    }
 }

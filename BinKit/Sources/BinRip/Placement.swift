@@ -182,7 +182,7 @@ public enum AlbumState {
         let fm = FileManager.default
         var dirs = [album]
         let items = (try? fm.contentsOfDirectory(at: album, includingPropertiesForKeys: nil)) ?? []
-        dirs += items.filter { $0.lastPathComponent.hasPrefix("Disc ") }
+        dirs += items.filter { Naming.isDiscFolder($0.lastPathComponent) }
         return dirs.flatMap { d in
             ((try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "log" }
         }

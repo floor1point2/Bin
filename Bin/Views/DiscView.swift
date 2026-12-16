@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 struct DiscView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 28) {
-            AlbumPanel().frame(width: 232)
+            AlbumPanel().frame(width: 232).padding(.bottom, 12)
             TrackList()
         }
         .padding(EdgeInsets(top: 20, leading: 24, bottom: 0, trailing: 24))
@@ -33,16 +33,22 @@ struct AlbumPanel: View {
                 Field(label: "Artist", text: $model.albumArtist)
                 Field(label: "Album", text: $model.album.album)
                 Field(label: "Edition", text: $model.album.edition, placeholder: "None")
-                Field(label: "Year", text: $model.year)
+                // Year and disc share a row: the column has no height to spare for another.
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Field(label: "Year", text: $model.year)
+                    DiscField()
+                }
                 Field(label: "Genre", text: $model.album.genre)
             }
             .disabled(!model.editable)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Folder").pixelLabel(9)
-                folder
+                folder.lineLimit(4).truncationMode(.middle).help(model.folderName)
             }
             .accessibilityElement(children: .combine)
         }
+        // The cover gives way when long names wrap: the fields and the folder always fit above the instrument.
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var cover: some View {
@@ -51,11 +57,14 @@ struct AlbumPanel: View {
             if let image = model.coverImage {
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
             } else {
-                Text(model.lookingUp ? "Cover.jpg" : model.screen == .reading ? "Cover.jpg" : model.album.releaseID == nil ? "Drop a cover" : "No cover")
+                // What can be done about it, once it is known there is none.
+                Text(model.lookingUp || model.screen == .reading ? "Cover.jpg" : model.screen == .ripping ? "No cover" : "Drop a cover")
                     .pixelLabel(10, BinColor.dim)
             }
         }
-        .frame(width: 232, height: 232)
+        .aspectRatio(1, contentMode: .fit)
+        .frame(minWidth: 120, maxWidth: 232, minHeight: 120, maxHeight: 232)
+        .layoutPriority(-1)
         .overlay(Rectangle().strokeBorder(dropping ? BinColor.accent : BinColor.hairline, lineWidth: 1))
         .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { providers in
             guard let p = providers.first else { return false }
@@ -116,22 +125,74 @@ struct Field: View {
     }
 }
 
+/// Which disc of how many (OUT7): "1 of 2". From MusicBrainz when it has the release; by hand for a set it
+/// doesn't have, so the second disc goes in `Disc 2` instead of colliding with the first.
+struct DiscField: View {
+    @Environment(RipModel.self) private var model
+    @State private var number = ""
+    @State private var total = ""
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("Disc").pixelLabel(9)
+            box($number, "Disc number") { model.setDisc(number: $0) }
+            Text("of").pixelLabel(9)
+            box($total, "Number of discs") { model.setDisc(total: $0) }
+        }
+        .onAppear(perform: sync)
+        .onChange(of: model.album.discNumber) { sync() }
+        .onChange(of: model.album.discTotal) { sync() }
+    }
+
+    private func sync() {
+        if Int(number) != model.album.discNumber { number = String(model.album.discNumber) }
+        if Int(total) != model.album.discTotal { total = String(model.album.discTotal) }
+    }
+
+    private func box(_ text: Binding<String>, _ label: String, _ set: @escaping (Int) -> Void) -> some View {
+        VStack(spacing: 3) {
+            TextField(label, text: text)
+                .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(BinColor.bright)
+                .multilineTextAlignment(.center)
+                .accessibilityLabel(label)
+                .onChange(of: text.wrappedValue) { _, new in
+                    // Digits only; an empty box while typing changes nothing until there is a number.
+                    let digits = String(new.filter(\.isNumber).prefix(2))
+                    if digits != new { text.wrappedValue = digits }
+                    if let v = Int(digits) { set(v) }
+                }
+                .onSubmit(sync)
+            Rectangle().fill(BinColor.hairline).frame(height: 1)
+        }
+        .frame(width: 22)
+    }
+}
+
 // MARK: - The track list
 
 struct TrackList: View {
     @Environment(RipModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var showsCells: Bool { model.screen == .ripping || model.screen == .done }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(model.tracks) { t in TrackRow(track: t, showsCells: showsCells) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.tracks) { t in TrackRow(track: t, showsCells: showsCells).id(t.number) }
+                    }
+                }
+                .scrollIndicators(.automatic)
+                // The list follows the rip: on a disc of more tracks than fit, the row being read stays in view.
+                .onChange(of: model.currentTrack) { _, n in
+                    guard let n, model.screen == .ripping else { return }
+                    if reduceMotion { proxy.scrollTo(n, anchor: .center) }
+                    else { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(n, anchor: .center) } }
                 }
             }
-            .scrollIndicators(.automatic)
         }
     }
 
@@ -206,7 +267,9 @@ struct TrackRow: View {
         .frame(height: 30)
         .padding(.bottom, 1)
         .overlay(alignment: .bottom) { Rectangle().fill(BinColor.hairline).frame(height: 1) }
-        .accessibilityElement(children: .combine)
+        // While the titles can be edited the row keeps its parts, so VoiceOver reaches the fields (combined, the
+        // row swallowed them: only the five album fields could be edited).
+        .accessibilityElement(children: model.editable ? .contain : .combine)
         .contextMenu {
             if model.screen == .done, isSuspect {
                 Button("Re-rip Track \(trackNumber(track.number))") { model.rerip(track.number) }
@@ -268,7 +331,15 @@ struct TrackRow: View {
             Text((pass == .copy ? "Reading" : "Second read") + (model.speed > 0 ? String(format: " · %.1f×", model.speed) : ""))
                 .terminal(16, BinColor.accent)
         case .read(let f):
-            if f.vouchedForByAccurateRip {
+            if !f.accurateRipSettled {
+                // Read; AccurateRip answers for it once the next track's first samples are in.
+                Text("Read").terminal(16, BinColor.dim)
+                    .help("Read. AccurateRip is checked once the start of the next track is read.")
+                    .accessibilityLabel("Read, AccurateRip not checked yet")
+            } else if f.testCRC32 != nil {
+                Text("Read twice").terminal(16, BinColor.dim)
+                    .accessibilityLabel("Read twice")
+            } else if f.vouchedForByAccurateRip {
                 outcomeLabel(.check, BinColor.accent, "Accurate (\(f.accurateRipConfidence))", BinColor.soft)
             } else {
                 // Waiting for its second read (RP3), after the other tracks; the reason goes to VoiceOver and the tooltip.

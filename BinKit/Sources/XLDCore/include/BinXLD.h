@@ -76,6 +76,9 @@ typedef struct {
 @property (nonatomic, readonly) uint32_t accurateRipV1;
 @property (nonatomic, readonly) uint32_t accurateRipV2;
 @property (nonatomic, readonly) int accurateRipStatus;   // XLDARStatus
+/// NO when the result was asked for without settling AccurateRip: the
+/// AccurateRip fields are then all zero and say nothing.
+@property (nonatomic, readonly) BOOL accurateRipSettled;
 @property (nonatomic, readonly, copy) NSString *accurateRipStatusName;
 @property (nonatomic, readonly) int accurateRipV1Confidence;
 @property (nonatomic, readonly) int accurateRipV2Confidence;
@@ -175,7 +178,29 @@ compressionLevel:(int)compressionLevel
         progress:(nullable void (^)(BinXLDReadProgress progress))progress
            error:(NSError **)error;
 
+/// The track's result, with AccurateRip settled (the same as
+/// -resultForTrack:settleAccurateRip:YES).
 - (BinXLDTrackResult *)resultForTrack:(int)track;
+
+/// XLD's validator settles a track's AccurateRip answer once, the first time
+/// it is asked, and a match at another pressing's offset needs the first
+/// 2,352 samples after the track, which arrive while the next track is read.
+/// With settle NO the validator is not asked: the checksums of the read and
+/// the error counts are returned and the AccurateRip fields are zero. Ask
+/// with YES only once -postTrackSamplesCommittedForTrack: says so, or
+/// nothing more will be read.
+- (BinXLDTrackResult *)resultForTrack:(int)track settleAccurateRip:(BOOL)settle;
+
+/// Whether XLD's validator for the track holds the samples that follow it
+/// (always YES for the last track, which needs none).
+- (BOOL)postTrackSamplesCommittedForTrack:(int)track;
+
+/// Reads the 2,352 samples from `index` (the sample after the track's last)
+/// and hands them to the track's validator as its post-track samples, as
+/// XLDConverterTask -convert does when the next track is not ripped. For a
+/// track whose next track was not read in this session (a re-rip, a failed
+/// read). Does nothing if they are there already. NO if the read failed.
+- (BOOL)commitPostTrackSamplesForTrack:(int)track from:(int64_t)index;
 
 /// XLD's log for the rip (XLDCDDAResult -logStr).
 - (NSString *)logString;

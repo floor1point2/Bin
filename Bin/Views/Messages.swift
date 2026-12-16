@@ -33,12 +33,11 @@ struct WrongDriveMessage: View {
     @Environment(RipModel.self) private var model
 
     var body: some View {
-        let found = model.drive ?? model.mechanism
         let enc = DriveConstants.enclosure, mech = DriveConstants.mechanism
         VStack(spacing: 20) {
             Glyph(.cross, pixel: 8).foregroundStyle(BinColor.failure)
             Text("Wrong drive").pixelLabel(22, BinColor.bright).accessibilityAddTraits(.isHeader)
-            Text("This is a\(found.map { " \($0.vendor) \($0.product)" } ?? "nother drive"), not the \(enc.vendor) \(enc.product) Bin is calibrated for. Bin won't rip with it, because a wrong read offset makes rips that look fine and are not.")
+            Text(explanation)
                 .font(.system(size: 13)).lineSpacing(6).foregroundStyle(BinColor.soft)
                 .multilineTextAlignment(.center).frame(maxWidth: 520)
             VStack(spacing: 6) {
@@ -52,6 +51,30 @@ struct WrongDriveMessage: View {
         }
         .padding(.horizontal, 80)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension WrongDriveMessage {
+    /// What is wrong, as exactly as Bin knows it. The likeliest wrong drive is another Apple SuperDrive: the
+    /// same name outside, another mechanism or firmware inside, and so perhaps another read offset.
+    var explanation: String {
+        let enc = DriveConstants.enclosure, mech = DriveConstants.mechanism
+        let why = "Bin won't rip with it, because a wrong read offset makes rips that look fine and are not."
+        func short(_ d: DriveIdentity) -> String { "\(d.product.split(separator: " ").last ?? Substring(d.product)) \(d.revision)" }
+        guard let drive = model.drive else {
+            return "This isn't the \(enc.vendor) \(enc.product) Bin is calibrated for. \(why)"
+        }
+        let sameName = drive.vendor.caseInsensitiveCompare(enc.vendor) == .orderedSame
+            && drive.product.caseInsensitiveCompare(enc.product) == .orderedSame
+        if sameName, let m = model.mechanism, !m.matches(mech) {
+            return "This \(enc.vendor) \(enc.product) has a different mechanism inside (\(short(m))) from the one Bin is calibrated for (\(short(mech))). \(why)"
+        }
+        if sameName {
+            return "This \(enc.vendor) \(enc.product) has firmware \(drive.revision); Bin is calibrated for \(enc.revision). \(why)"
+        }
+        let name = "\(drive.vendor) \(drive.product)"
+        let article = "AEIOUaeiou".contains(name.first ?? "x") ? "an" : "a"
+        return "This is \(article) \(name), not the \(enc.vendor) \(enc.product) Bin is calibrated for. \(why)"
     }
 }
 

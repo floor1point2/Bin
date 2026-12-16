@@ -96,6 +96,7 @@ static NSString *ARStatusName(XLDARStatus status)
 @property (nonatomic, readwrite) uint32_t accurateRipV1;
 @property (nonatomic, readwrite) uint32_t accurateRipV2;
 @property (nonatomic, readwrite) int accurateRipStatus;
+@property (nonatomic, readwrite) BOOL accurateRipSettled;
 @property (nonatomic, readwrite, copy) NSString *accurateRipStatusName;
 @property (nonatomic, readwrite) int accurateRipV1Confidence;
 @property (nonatomic, readwrite) int accurateRipV2Confidence;
@@ -567,19 +568,30 @@ finish:
 
 - (BinXLDTrackResult *)resultForTrack:(int)track
 {
+	return [self resultForTrack:track settleAccurateRip:YES];
+}
+
+/* XLDTrackValidator's AccurateRip getters call -finalize, which settles the
+   answer once and for all; with settle NO none of them is called. */
+- (BinXLDTrackResult *)resultForTrack:(int)track settleAccurateRip:(BOOL)settle
+{
 	cddaRipResult *r = [result resultForIndex:track];
 	XLDTrackValidator *v = r->validator;
 	BinXLDTrackResult *b = [[[BinXLDTrackResult alloc] init] autorelease];
 	b.crc32 = [v crc32];
 	b.crc32SkipZero = [v crc32EAC];
 	b.crc32Test = r->testEnabled ? [v crc32Test] : 0;
-	b.accurateRipV1 = [v AR1CRC];
-	b.accurateRipV2 = [v AR2CRC];
-	b.accurateRipStatus = [v accurateRipStatus];
-	b.accurateRipStatusName = ARStatusName([v accurateRipStatus]);
-	b.accurateRipV1Confidence = [v AR1Confidence];
-	b.accurateRipV2Confidence = [v AR2Confidence];
-	b.accurateRipTotalSubmissions = [v totalARSubmissions];
+	b.accurateRipSettled = settle;
+	if(settle) {
+		b.accurateRipV1 = [v AR1CRC];
+		b.accurateRipV2 = [v AR2CRC];
+		b.accurateRipStatus = [v accurateRipStatus];
+		b.accurateRipStatusName = ARStatusName([v accurateRipStatus]);
+		b.accurateRipV1Confidence = [v AR1Confidence];
+		b.accurateRipV2Confidence = [v AR2Confidence];
+		b.accurateRipTotalSubmissions = [v totalARSubmissions];
+	}
+	else b.accurateRipStatusName = @"";
 	b.readErrors = r->errorCount;
 	b.skipped = r->skipCount;
 	b.edgeJitter = r->edgeJitterCount;
@@ -589,6 +601,48 @@ finish:
 	b.duplicatedBytes = r->duplicatedCount;
 	b.inconsistency = r->inconsistency;
 	return b;
+}
+
+- (BOOL)postTrackSamplesCommittedForTrack:(int)track
+{
+	if(track >= result->trackNumber) return YES;
+	return [[result resultForIndex:track]->validator postTrackSamplesCommitted];
+}
+
+/* As XLDConverterTask -convert does for a track whose next track is skipped
+   (see -ripTrack:), with a decoder of its own: read like the pregap check
+   below, counted in no statistics. */
+- (BOOL)commitPostTrackSamplesForTrack:(int)track from:(int64_t)index
+{
+	if(track < 1 || track >= result->trackNumber) return YES;
+	XLDTrackValidator *v = [result resultForIndex:track]->validator;
+	if([v postTrackSamplesCommitted]) return YES;
+	if(index + 2352 > [session lastAudioFrame]) return NO;
+	cddaRipResult scratch;
+	memset(&scratch, 0, sizeof(scratch));
+	XLDCDDARipper *decoder = [[XLDCDDARipper alloc] init];
+	[decoder setRipperMode:[session ripperMode]];
+	[decoder setRetryCount:[session retryCount]];
+	[decoder setOffsetCorrectionValue:[session offsetCorrectionValue]];
+	[decoder setTestMode];
+	if(![decoder openFile:(char *)[_device UTF8String]]) {
+		[decoder closeFile];
+		[decoder release];
+		return NO;
+	}
+	[decoder setResultStructure:&scratch];
+	[decoder seekToFrame:index];
+	BOOL ok = ![decoder error];
+	if(ok) {
+		int *tmp = malloc(2352*4*2);
+		[decoder decodeToBufferWithoutReport:tmp frames:2352];
+		ok = ![decoder error];
+		if(ok) [v commitPostTrackSamples:tmp];
+		free(tmp);
+	}
+	[decoder closeFile];
+	[decoder release];
+	return ok;
 }
 
 - (NSString *)logString

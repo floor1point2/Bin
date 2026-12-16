@@ -22,8 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Stop and Quit")
         alert.addButton(withTitle: "Keep Ripping")
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-        BinApp.model.cancel()
-        return .terminateNow
+        // The rip stops at the end of its current read, removes the track it was writing and gives the disc
+        // back; the app goes when it has (RipModel.quitIfAsked). Quitting at once skipped all of that.
+        BinApp.model.cancelAndQuit()
+        return .terminateLater
     }
 }
 
@@ -68,9 +70,18 @@ struct BinApp: App {
                 Button("Cancel Rip") { model.cancel() }
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(model.screen != .ripping)
+                Button("Choose Another Release…") { model.chooseAgain() }
+                    .disabled(!model.canChooseAgain)
+                Button("Enter by Hand") { model.enterByHand() }
+                    .disabled(!(model.canSkipLookup || model.screen == .choosing))
                 Divider()
+                if model.suspectTracks.count > 1 {
+                    Button("Re-rip Suspect Tracks") { model.reripSuspects() }
+                        .disabled(model.screen != .done)
+                }
                 ForEach(model.suspectTracks, id: \.self) { n in
                     Button("Re-rip Track \(trackNumber(n))") { model.rerip(n) }
+                        .disabled(model.screen != .done)
                 }
                 if !model.suspectTracks.isEmpty { Divider() }
                 Button("Show in Finder") { model.showInFinder() }

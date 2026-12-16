@@ -159,6 +159,18 @@ if [[ "${PUBLISH:-0}" == 1 ]]; then
   MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist" 2>/dev/null || echo "27.0")
   NAME="Bin-$VERSION-$BUILD.zip"   # a name of its own: one served from a cache under an old name wouldn't match its signature
   mkdir -p site/downloads
+  # What the site serves now is kept until the new one is deployed: if the deploy fails, site/ goes back to
+  # it, so the folder and the next deploy never hold an appcast for an update that was not published.
+  BEFORE="$OUT/site-before"
+  rm -rf "$BEFORE"; mkdir -p "$BEFORE/downloads"
+  cp -p site/downloads/Bin*.zip "$BEFORE/downloads/" 2>/dev/null || true
+  cp -p site/appcast.xml "$BEFORE/" 2>/dev/null || true
+  restore_site() {
+    echo "The deploy failed: putting site/ back as it was. Nothing was published or committed." >&2
+    rm -f site/downloads/Bin*.zip
+    cp -p "$BEFORE"/downloads/Bin*.zip site/downloads/ 2>/dev/null || true
+    if [[ -e "$BEFORE/appcast.xml" ]]; then cp -p "$BEFORE/appcast.xml" site/appcast.xml; else rm -f site/appcast.xml; fi
+  }
   rm -f site/downloads/Bin*.zip             # the site keeps the current release only
   cp "$ZIP" "site/downloads/$NAME"          # no stable name: the page has no Download link (closed alpha)
   NOTES_HTML=$(printf '%s' "${NOTES:-Fixes and improvements.}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
@@ -182,7 +194,7 @@ if [[ "${PUBLISH:-0}" == 1 ]]; then
   </channel>
 </rss>
 XML
-  deploy
+  deploy || { restore_site; exit 1; }
   git add site/downloads site/appcast.xml
   git commit -q -m "Publish Bin $VERSION ($BUILD)" -- site/downloads site/appcast.xml
   echo "==> Published: $SITE/downloads/$NAME"
@@ -190,6 +202,12 @@ fi
 
 if [[ "${INSTALL:-0}" == 1 ]]; then
   echo "==> Installing $TARGET"
+  # Asked again here: the check at the top was many minutes ago (a build and a notarization), and Bin may
+  # have been opened, and a rip started, since.
+  if pgrep -qf "$TARGET/Contents/MacOS/Bin"; then
+    echo "Bin is running from $TARGET: it was not replaced. Quit it (⌘Q), then: ditto \"$APP\" \"$TARGET\"" >&2
+    exit 1
+  fi
   rm -rf "$TARGET.new"
   ditto "$APP" "$TARGET.new"
   rm -rf "$TARGET"

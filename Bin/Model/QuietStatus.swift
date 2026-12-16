@@ -11,22 +11,27 @@ final class QuietStatus {
     private let tile = DockTileView()
     private var authorized = false
 
+    private var asked = false
+
     init() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
-            if let error { NSLog("Bin: notifications not allowed: %@", "\(error)") }
-            #if DEBUG
-            UNUserNotificationCenter.current().getNotificationSettings { s in
-                NSLog("Bin: notifications granted=%d status=%d alert=%d", granted ? 1 : 0, s.authorizationStatus.rawValue, s.alertSetting.rawValue)
-            }
-            #endif
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.authorized = granted } }
-        }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { self.windowSeen() }
         }
     }
 
+    /// Asked at the first rip, when there is something to notify about, not while the app is still launching
+    /// (where macOS answered "Notifications are not allowed for this application" without asking, 2026-12-12).
+    private func askOnce() {
+        guard !asked else { return }
+        asked = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error { NSLog("Bin: notifications not allowed: %@", "\(error)") }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.authorized = granted } }
+        }
+    }
+
     func ripStarted() {
+        askOnce()
         tile.mark = nil
         tile.fraction = 0
         install()

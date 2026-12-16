@@ -32,6 +32,10 @@ public struct TrackFacts: Equatable, Sendable {
     /// offset, 4 mismatch, 5 v2 match, 6 v2 with another offset, 7 v1+v2,
     /// 8 v1+v2 with another offset.
     public var accurateRipStatus: Int32 = 0
+    /// False while AccurateRip hasn't been asked about the track yet: its
+    /// answer is settled once the samples after the track are read (the
+    /// status and confidence are then zero and say nothing).
+    public var accurateRipSettled = true
     public var accurateRipConfidence: Int32 = 0
     public var accurateRipSubmissions: Int32 = 0
     public var crc32: UInt32 = 0

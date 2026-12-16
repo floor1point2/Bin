@@ -102,7 +102,8 @@ public enum AlbumNames {
     /// The album folder's name for these fields (OUT3, OUT5, OUT12).
     public static func folder(_ a: AlbumMetadata) -> String {
         let artist = a.albumArtistForFolder.isEmpty ? a.albumArtist : a.albumArtistForFolder
-        return Naming.fileSystemName(Naming.albumFolder(artist: artist, album: a.album, edition: a.edition, year: a.originalYear))
+        return Naming.fileSystemName(Naming.albumFolder(artist: artist, album: a.album, edition: a.edition, year: a.originalYear),
+                                     maxBytes: Naming.albumFolderMaxBytes)
     }
 }
 

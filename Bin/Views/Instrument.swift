@@ -97,6 +97,7 @@ struct Instrument: View {
     }
 
     private func doneLine(_ s: DoneSummary) -> String {
+        if model.returning { return "Reading the disc" }
         if let n = model.pendingRerip { return "Insert the disc again to re-rip track \(trackNumber(n))" }
         if let r = model.lastRerip, !r.replaced {
             return "Track \(trackNumber(r.number)) · re-rip \(r.new.outcome) · earlier rip kept"
@@ -110,6 +111,13 @@ struct Instrument: View {
         switch model.screen {
         case .noDrive, .noDisc, .wrongDrive:
             RipToChip(path: abbreviated(model.ripLocation)) { model.chooseRipLocation() }
+        case .reading where model.canSkipLookup:
+            // MusicBrainz can take a minute when it is busy: the disc can be ripped without waiting for it.
+            Button("Enter by Hand") { model.enterByHand() }
+                .buttonStyle(CapsuleButtonStyle())
+                .help("Don't wait for MusicBrainz: type the fields and rip")
+            RipButton { model.rip() }
+                .disabled(true)
         case .reading, .ready:
             RipToChip(path: abbreviated(model.ripLocation)) { model.chooseRipLocation() }
             RipButton { model.rip() }
@@ -127,10 +135,24 @@ struct Instrument: View {
                 .buttonStyle(CapsuleButtonStyle())
                 .help("Stop the rip; nothing is put under the album's name (⌘.)")
         case .done:
-            if let n = model.suspectTracks.first {
-                Button("Re-rip Track \(trackNumber(n))") { model.rerip(n) }
-                    .buttonStyle(CapsuleButtonStyle(prominent: true))
-                    .help("Read track \(n) again; the better rip is kept (RP7)")
+            let suspects = model.suspectTracks
+            if let n = suspects.first {
+                // Both, always: the folder as a glyph so the line beside it keeps its room.
+                Button { model.showInFinder() } label: { Glyph(.folder, pixel: 2) }
+                    .buttonStyle(CapsuleButtonStyle())
+                    .help("Show the album in Finder (⇧⌘R)")
+                    .accessibilityLabel("Show in Finder")
+                if suspects.count > 1 {
+                    Button("Re-rip \(suspects.count) Tracks") { model.reripSuspects() }
+                        .buttonStyle(CapsuleButtonStyle(prominent: true))
+                        .disabled(model.returning)
+                        .help("Read tracks \(suspects.map { trackNumber($0) }.joined(separator: ", ")) again, one after another; the better rip of each is kept")
+                } else {
+                    Button("Re-rip Track \(trackNumber(n))") { model.rerip(n) }
+                        .buttonStyle(CapsuleButtonStyle(prominent: true))
+                        .disabled(model.returning)
+                        .help("Read track \(n) again; the better rip is kept (RP7)")
+                }
             } else {
                 Button("Show in Finder") { model.showInFinder() }
                     .buttonStyle(CapsuleButtonStyle())

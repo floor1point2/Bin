@@ -64,13 +64,24 @@ final class RipModel {
     var currentDone: Int64 = 0
     var speed: Double = 0
     var started: Date?
-    var finishing = false
     var stage = ""
     /// Seconds since the rip started, ticking while it runs; frozen when it ends.
     var elapsed: TimeInterval = 0
     var report: RipReport?
     var reripping: Int?
     var pendingRerip: Int?
+    /// Suspect tracks still to re-rip after the one being read (Re-rip Suspect Tracks).
+    var reripQueue: [Int] = []
+    /// The disc of the album on the done screen is being read again, to see that it is the same one.
+    var returning = false
+    /// Samples read so far in second reads, by track, and whether every track will get one (the disc isn't in
+    /// AccurateRip, or it didn't answer): the time left counts them.
+    var secondDone: [Int: Int64] = [:]
+    var expectAllSecondReads = false
+    /// How long the rip itself took: a re-rip runs the clock again, and the done line goes back to this.
+    var ripElapsed: TimeInterval = 0
+    /// Quit was chosen mid-rip: the app goes once the rip has stopped and cleaned up after itself.
+    @ObservationIgnored var quitWhenStopped = false
     /// Re-reads over the whole rip, for the done line.
     var reReads: Int { map.reReadCount }
 
@@ -82,6 +93,12 @@ final class RipModel {
     @ObservationIgnored private let handle = DiscHandle()
     @ObservationIgnored private let monitor = DriveMonitor()
     @ObservationIgnored private var generation = 0
+    /// MusicBrainz and the cover are fetched off the drive thread, so Eject and Rip never wait behind them;
+    /// answers to a lookup that was skipped or overtaken are dropped by this number.
+    @ObservationIgnored private let lookupQueue = DispatchQueue(label: "Bin.lookup", qos: .userInitiated)
+    @ObservationIgnored private var lookup = 0
+    @ObservationIgnored private var discTOC: DiscTOC?
+    @ObservationIgnored private var discID = ""
     @ObservationIgnored private var speedSamples: [(Date, Int64)] = []
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored let status = QuietStatus()
@@ -121,18 +138,18 @@ final class RipModel {
         self.device = device
         ejected = false
         guard screen != .ripping, drive == nil || driveIsCalibrated else { return }
-        if let n = pendingRerip, report != nil {
-            pendingRerip = nil
-            rerip(n)
-            return
-        }
-        read(device)
+        // The disc of a SUSPECT album coming back, cleaned, to be re-ripped: the done screen stays if it is the
+        // same disc, whether Re-rip was clicked before it went in or not. (Until 2026-12-16 only a click first
+        // kept it; putting the disc back first read it as a new disc and the re-rip was gone.)
+        let wanted = screen == .done && report != nil && (pendingRerip != nil || !suspectTracks.isEmpty)
+        read(device, keepingDoneIfSameDisc: wanted)
     }
 
     private func discDisappeared(_ device: String) {
         guard device == self.device else { return }
         self.device = nil
         discOpen = false
+        returning = false
         generation += 1
         let handle = self.handle
         worker.async { handle.close(eject: false) }
@@ -148,64 +165,105 @@ final class RipModel {
         tracks = []; album = AlbumMetadata(); handEntry = AlbumMetadata(); candidates = []; chosen = 0
         cover = nil; coverImage = nil; discLine = ""; lookingUp = false; accurateRipID = ""
         map = DiscReadMap(lengths: [:]); rows = [:]; report = nil; currentTrack = nil; started = nil; elapsed = 0
-        pendingRerip = nil
+        pendingRerip = nil; reripQueue = []; lastRerip = nil; returning = false
+        secondDone = [:]; expectAllSecondReads = false; ripElapsed = 0; showTrackArtists = false
+        discTOC = nil; discID = ""; lookup += 1
+    }
+
+    private func beginNewDisc() {
+        clearDisc()
+        screen = .reading
+        discLine = "Reading the disc"
     }
 
     // MARK: - Reading the disc and looking it up (MD1-MD3)
 
-    private func read(_ device: String) {
-        clearDisc()
-        screen = .reading
-        discLine = "Reading the disc"
+    private func read(_ device: String, keepingDoneIfSameDisc keep: Bool = false) {
         generation += 1
         let gen = generation
+        let expected = keep ? accurateRipID : nil
+        if keep { returning = true } else { beginNewDisc() }
         let handle = self.handle
         worker.async {
             handle.close(eject: false)
             let disc: OpenDisc
             do { disc = try OpenDisc(device: device, enforceLock: false) }
-            catch { onMain { self.readFailed("\(error)", gen) }; return }
+            catch { onMain { self.readFailed(Ripper.describe(error), gen) }; return }
             let mechanism = disc.mechanism
             if DriveLock.refusal(enclosure: disc.enclosure, mechanism: mechanism) != nil {
                 disc.close(eject: false)
-                onMain { self.mechanism = mechanism; self.screen = .wrongDrive }
+                onMain { self.mechanism = mechanism; self.returning = false; self.screen = .wrongDrive }
+                return
+            }
+            let arID = disc.accurateRipID.string
+            if let expected, expected == arID {
+                handle.disc = disc   // open and ready for the re-rip
+                onMain { self.discReturned(gen) }
+                return
+            }
+            if expected != nil { onMain { if gen == self.generation { self.beginNewDisc() } } }
+            let lengths = disc.ripLengths
+            let tracks = disc.audioTracks.map { DiscTrack(number: Int($0.number), length: lengths[Int($0.number)] ?? $0.frames) }
+            guard !tracks.isEmpty else {
+                disc.close(eject: false)
+                onMain { self.readFailed("This disc has no audio tracks.", gen) }
                 return
             }
             handle.disc = disc
-            let lengths = disc.ripLengths
-            let tracks = disc.audioTracks.map { DiscTrack(number: Int($0.number), length: lengths[Int($0.number)] ?? $0.frames) }
             var hand = disc.cdText
             if hand.tracks.isEmpty { hand.tracks = tracks.map { TrackMetadata(number: $0.number, title: "", artist: "") } }
-            let arID = disc.accurateRipID.string
             let discID = disc.musicBrainzDiscID, toc = disc.toc
-            onMain { self.discRead(tracks, hand: hand, mechanism: mechanism, accurateRipID: arID, gen) }
-
-            let mb = MusicBrainzClient()
-            let found: [ReleaseCandidate]
-            do { found = try mb.releases(discID: discID, toc: toc) }
-            catch { onMain { self.noRelease(offline: true, gen) }; return }
-            onMain { self.releasesFound(found, gen) }
-            if found.count == 1 { RipModel.fetch(found[0].id, discID: discID, trackCount: tracks.count, gen: gen, model: self) }
+            onMain {
+                self.discRead(tracks, hand: hand, mechanism: mechanism, accurateRipID: arID, gen)
+                self.startLookup(discID: discID, toc: toc, gen)
+            }
         }
     }
 
-    nonisolated private static func fetch(_ releaseID: String, discID: String, trackCount: Int, gen: Int, model: RipModel) {
+    /// MD1: MusicBrainz by the disc itself, off the drive thread.
+    private func startLookup(discID: String, toc: DiscTOC, _ gen: Int) {
+        guard gen == generation else { return }
+        self.discID = discID
+        discTOC = toc
+        lookup += 1
+        let id = lookup, count = tracks.count
+        lookupQueue.async {
+            let found: [ReleaseCandidate]
+            do { found = try MusicBrainzClient().releases(discID: discID, toc: toc) }
+            catch { onMain { self.noRelease(offline: true, gen, id) }; return }
+            onMain { self.releasesFound(found, gen, id) }
+            if found.count == 1 { RipModel.fetch(found[0].id, discID: discID, toc: toc, trackCount: count, gen: gen, lookup: id, model: self) }
+        }
+    }
+
+    nonisolated private static func fetch(_ releaseID: String, discID: String, toc: DiscTOC?, trackCount: Int, gen: Int, lookup: Int, model: RipModel) {
         do {
-            var album = try MusicBrainzClient().album(releaseID: releaseID, discID: discID, trackCount: trackCount)
+            var album = try MusicBrainzClient().album(releaseID: releaseID, discID: discID, trackCount: trackCount, toc: toc)
             album.discID = discID
             let cover = try? CoverArt.front(releaseID: releaseID)
             let done = album
-            onMain { [weak model] in model?.albumLoaded(done, cover: cover ?? nil, gen) }
+            onMain { [weak model] in model?.albumLoaded(done, cover: cover ?? nil, gen, lookup) }
         } catch {
-            onMain { [weak model] in model?.noRelease(offline: true, gen) }
+            onMain { [weak model] in model?.fetchFailed(gen, lookup) }
+        }
+    }
+
+    /// The disc of the album on the done screen is back in the drive.
+    private func discReturned(_ gen: Int) {
+        guard gen == generation else { return }
+        returning = false
+        if let n = pendingRerip {
+            pendingRerip = nil
+            rerip(n, continuing: true)
         }
     }
 
     private func readFailed(_ message: String, _ gen: Int) {
         guard gen == generation else { return }
         problem = message
-        screen = .noDisc
-        discLine = ""
+        if returning { returning = false; return }   // the done screen stays as it was
+        clearDisc()
+        screen = drive == nil ? .noDrive : .noDisc
     }
 
     private func discRead(_ tracks: [DiscTrack], hand: AlbumMetadata, mechanism: DriveIdentity, accurateRipID: String, _ gen: Int) {
@@ -224,12 +282,12 @@ final class RipModel {
 
     var totalSamples: Int64 { tracks.reduce(0) { $0 + $1.length } }
 
-    private func releasesFound(_ found: [ReleaseCandidate], _ gen: Int) {
-        guard gen == generation else { return }
+    private func releasesFound(_ found: [ReleaseCandidate], _ gen: Int, _ id: Int) {
+        guard gen == generation, id == lookup else { return }
         candidates = found
         chosen = 0
         switch found.count {
-        case 0: noRelease(offline: false, gen)
+        case 0: noRelease(offline: false, gen, id)
         case 1: break   // fetching it
         default:
             lookingUp = false
@@ -238,8 +296,17 @@ final class RipModel {
         }
     }
 
-    private func noRelease(offline: Bool, _ gen: Int) {
-        guard gen == generation else { return }
+    /// The chosen release couldn't be fetched: back to the list when there is one, so the choice isn't lost.
+    private func fetchFailed(_ gen: Int, _ id: Int) {
+        guard gen == generation, id == lookup else { return }
+        guard candidates.count > 1 else { noRelease(offline: true, gen, id); return }
+        lookingUp = false
+        screen = .choosing
+        discLine = "MusicBrainz didn't answer · choose again, or enter by hand"
+    }
+
+    private func noRelease(offline: Bool, _ gen: Int, _ id: Int) {
+        guard gen == generation, id == lookup else { return }
         lookingUp = false
         album = handEntry
         let source = handEntry.source == .cdText ? "CD-Text" : "Enter the fields"
@@ -247,15 +314,18 @@ final class RipModel {
         screen = .ready
     }
 
-    private func albumLoaded(_ loaded: AlbumMetadata, cover: CoverArt.Result?, _ gen: Int) {
-        guard gen == generation else { return }
+    private func albumLoaded(_ loaded: AlbumMetadata, cover: CoverArt.Result?, _ gen: Int, _ id: Int) {
+        guard gen == generation, id == lookup else { return }
         lookingUp = false
         var a = loaded
         for t in tracks where a.track(t.number) == nil { a.tracks.append(TrackMetadata(number: t.number, title: "", artist: a.albumArtist)) }
         for i in a.tracks.indices where a.tracks[i].artist.isEmpty { a.tracks[i].artist = a.albumArtist }
         album = a
-        self.cover = cover
-        coverImage = cover.flatMap { NSImage(data: $0.jpeg) }
+        // A cover dropped while the lookup ran stays: it was the person's choice.
+        if self.cover == nil {
+            self.cover = cover
+            coverImage = cover.flatMap { NSImage(data: $0.jpeg) }
+        }
         let c = candidates.indices.contains(chosen) ? candidates[chosen] : nil
         var parts = ["Ready", "MusicBrainz \(candidates.count) release\(candidates.count == 1 ? "" : "s")"]
         if let c {
@@ -264,7 +334,7 @@ final class RipModel {
             let label = [c.label, c.catalogNumber].filter { !$0.isEmpty }.joined(separator: " ")
             if !label.isEmpty { parts.append(label) }
         }
-        if cover == nil { parts.append("no cover") }
+        if self.cover == nil { parts.append("no cover") }
         discLine = parts.joined(separator: " · ")
         screen = .ready
     }
@@ -273,28 +343,59 @@ final class RipModel {
     func useChosenRelease() {
         guard screen == .choosing, candidates.indices.contains(chosen) else { return }
         let id = candidates[chosen].id
-        let discID = handEntry.discID ?? ""
+        let discID = self.discID, toc = discTOC
         let count = tracks.count
         let gen = generation
+        lookup += 1
+        let look = lookup
         screen = .reading
         lookingUp = true
         discLine = "\(trackNumber(tracks.count)) tracks · \(clock(samples: totalSamples)) · fetching the release"
-        worker.async {
-            RipModel.fetch(id, discID: discID, trackCount: count, gen: gen, model: self)
+        lookupQueue.async {
+            RipModel.fetch(id, discID: discID, toc: toc, trackCount: count, gen: gen, lookup: look, model: self)
         }
     }
 
-    /// MD3: CD-Text if the disc has it, otherwise blank fields.
+    /// MD3: CD-Text if the disc has it, otherwise blank fields. Also how a slow lookup is skipped: whatever
+    /// MusicBrainz answers afterwards is dropped.
     func enterByHand() {
+        guard discOpen, screen == .choosing || screen == .reading else { return }
+        lookup += 1
         lookingUp = false
         album = handEntry
         discLine = "Ready · " + (handEntry.source == .cdText ? "CD-Text" : "Enter the fields")
         screen = .ready
     }
 
+    /// Back to the list of releases from the album's fields (MD2): the wrong one was picked.
+    var canChooseAgain: Bool { screen == .ready && candidates.count > 1 }
+
+    func chooseAgain() {
+        guard canChooseAgain else { return }
+        screen = .choosing
+        discLine = "\(trackNumber(tracks.count)) tracks · \(clock(samples: totalSamples)) · MusicBrainz \(candidates.count) releases"
+    }
+
+    /// The lookup can be skipped once the disc itself is read.
+    var canSkipLookup: Bool { screen == .reading && discOpen && lookingUp }
+
     // MARK: - Editing (MD4, OUT4): fields change the tags and the names together
 
-    var editable: Bool { screen == .ready || screen == .choosing || screen == .reading }
+    /// Only once the lookup has answered or been skipped: what was typed while it ran used to be overwritten
+    /// when the release arrived.
+    var editable: Bool { screen == .ready }
+
+    /// Which disc of how many (OUT7): from MusicBrainz, or set by hand for a set it doesn't have.
+    func setDisc(number: Int? = nil, total: Int? = nil) {
+        if let number, (1...99).contains(number) {
+            album.discNumber = number
+            if album.discTotal < number { album.discTotal = number }
+        }
+        if let total, (1...99).contains(total) {
+            album.discTotal = total
+            if album.discNumber > total { album.discNumber = total }
+        }
+    }
 
     var albumArtist: String {
         get { album.albumArtist }
@@ -367,7 +468,6 @@ final class RipModel {
         let names = AlbumNames.folder(album)
         screen = .ripping
         report = nil
-        finishing = false
         stage = "Starting · AccurateRip"
         map = DiscReadMap(lengths: Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, $0.length) }))
         rows = Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, RowState.waiting) })
@@ -375,11 +475,17 @@ final class RipModel {
         elapsed = 0
         speedSamples = []
         speed = 0
+        secondDone = [:]
+        expectAllSecondReads = false
+        lastRerip = nil
         startClock()
         status.ripStarted()
         let reporter = makeReporter()
         worker.async {
-            guard let disc = handle.disc else { return }
+            guard let disc = handle.disc else {
+                onMain { self.ripStopped(); self.problem = "The disc isn't open any more. Eject it and put it back in." }
+                return
+            }
             let root: URL, placement: Placement
             do {
                 root = try RipLocation.check(location)
@@ -394,7 +500,7 @@ final class RipModel {
                     return
                 }
             } catch {
-                onMain { self.ripStopped(); self.problem = "\(error)" }
+                onMain { self.ripStopped(); self.problem = Ripper.describe(error) }
                 return
             }
             BinXLDResetCancel()
@@ -406,7 +512,7 @@ final class RipModel {
                 if !report.cancelled { handle.close(eject: ejectNow) }
                 onMain { self.ripFinished(report, ejected: ejectNow) }
             } catch {
-                onMain { self.ripStopped(); self.problem = "\(error)" }
+                onMain { self.ripStopped(); self.problem = Ripper.describe(error) }
             }
         }
     }
@@ -418,7 +524,10 @@ final class RipModel {
     }
 
     private func engineSaid(_ line: String) {
-        if line.hasPrefix("AccurateRip") { stage = "Starting · " + (line.contains("disc found") ? "AccurateRip has this disc" : "not in AccurateRip") }
+        guard line.hasPrefix("AccurateRip") else { return }
+        let found = line.contains("disc found")
+        expectAllSecondReads = !found
+        if reripping == nil { stage = "Starting · " + (found ? "AccurateRip has this disc" : "not in AccurateRip") }
     }
 
     /// One block read (B6, B7).
@@ -431,6 +540,7 @@ final class RipModel {
             speedSamples = []
         }
         map.apply(p)
+        if p.pass == .secondRead { secondDone[p.track] = p.done }
         currentDone = p.done
         let now = Date()
         speedSamples.append((now, p.done))
@@ -438,8 +548,7 @@ final class RipModel {
         if let first = speedSamples.first, now.timeIntervalSince(first.0) > 0.5 {
             speed = Double(p.done - first.1) / now.timeIntervalSince(first.0) / 44_100
         }
-        status.progress(Double(map.done) / Double(max(1, map.total)))
-        if p.done >= p.total, p.pass == .copy { finishing = false }
+        status.progress(Double(workDone) / Double(max(1, workTotal)))
     }
 
     private func trackRead(_ r: TrackReadResult) {
@@ -451,11 +560,26 @@ final class RipModel {
         }
     }
 
-    /// Seconds left: the copy still to read at the rip's own pace so far.
+    /// Everything the rip has to read, in samples: the copy, and a second read of each track AccurateRip
+    /// doesn't vouch for (every track when the disc isn't in it). Counting the copy alone put the time left at
+    /// zero with the whole second pass still to come.
+    var workTotal: Int64 {
+        if expectAllSecondReads { return map.total * 2 }
+        let again = tracks.reduce(Int64(0)) { sum, t in
+            if secondDone[t.number] != nil { return sum + t.length }
+            if case .read(let f) = rows[t.number], f.accurateRipSettled, f.needsSecondPass { return sum + t.length }
+            return sum
+        }
+        return map.total + again
+    }
+
+    var workDone: Int64 { map.done + secondDone.values.reduce(0, +) }
+
+    /// Seconds left: what is still to read at the rip's own pace so far.
     var timeLeft: Double? {
-        guard let started, map.done > 0 else { return nil }
-        let rate = Double(map.done) / Date().timeIntervalSince(started)
-        return rate > 0 ? Double(map.total - map.done) / rate : nil
+        guard let started, workDone > 0 else { return nil }
+        let rate = Double(workDone) / Date().timeIntervalSince(started)
+        return rate > 0 ? Double(max(0, workTotal - workDone)) / rate : nil
     }
 
     private func startClock() {
@@ -477,27 +601,56 @@ final class RipModel {
     private func ripStopped() {
         stopClock()
         currentTrack = nil
-        screen = .ready
         status.ripEnded(nil)
+        if quitIfAsked() { return }
+        backToTheDisc()
+    }
+
+    /// After a rip that stopped: the album's fields again, or if the disc went with it (pulled out mid-rip),
+    /// the screen that says there is none.
+    private func backToTheDisc() {
+        if device == nil {
+            clearDisc()
+            screen = drive == nil ? .noDrive : .noDisc
+        } else {
+            screen = .ready
+        }
+    }
+
+    /// Quit chosen mid-rip (AppDelegate): the app was told to wait, and goes now that the rip has stopped.
+    func cancelAndQuit() {
+        quitWhenStopped = true
+        cancel()
+    }
+
+    private func quitIfAsked() -> Bool {
+        guard quitWhenStopped else { return false }
+        quitWhenStopped = false
+        NSApp.reply(toApplicationShouldTerminate: true)
+        return true
     }
 
     private func ripFinished(_ r: RipReport, ejected: Bool) {
         stopClock()
         currentTrack = nil
         if r.cancelled {
-            screen = .ready
             discLine = "Cancelled · nothing was put under the album's name"
             rows = Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, RowState.waiting) })
             map = DiscReadMap(lengths: Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, $0.length) }))
+            secondDone = [:]
             status.ripEnded(nil)
+            if quitIfAsked() { return }
+            backToTheDisc()
             return
         }
         report = r
+        ripElapsed = elapsed
         discOpen = false
         for t in r.tracks { rows[t.number] = .outcome(t.verdict, t.facts) }
         self.ejected = ejected
         screen = .done
         status.ripEnded(DoneSummary(model: self))
+        _ = quitIfAsked()
     }
 
     func cancel() {
@@ -513,22 +666,36 @@ final class RipModel {
         return report.tracks.filter { $0.verdict.outcome == .suspect }.map(\.number)
     }
 
-    func rerip(_ n: Int) {
-        guard screen == .done, let report, let folder = report.discFolder else { return }
+    /// Every suspect track, one after another, with the disc opened once.
+    func reripSuspects() {
+        let all = suspectTracks
+        guard screen == .done, let first = all.first else { return }
+        reripQueue = Array(all.dropFirst())
+        rerip(first, continuing: true)
+    }
+
+    func rerip(_ n: Int, continuing: Bool = false) {
+        guard screen == .done, !returning, let report, let folder = report.discFolder else { return }
+        if !continuing { reripQueue = [] }
         guard let device, !ejected else {
             pendingRerip = n
             return
         }
-        let handle = self.handle, eject = config.effectiveEject
+        let handle = self.handle, eject = config.effectiveEject, album = self.album
         let previous = map.tracks[n], previousRow = rows[n]
+        // The disc stays in while anything is still SUSPECT: ejecting after each track meant putting it back
+        // for the next.
+        let othersSuspect = suspectTracks.contains { $0 != n }
         reripping = n
         pendingRerip = nil
+        lastRerip = nil
         map.tracks[n]?.restart()
         rows[n] = .reading(.copy)
         screen = .ripping
         stage = "Re-rip · track \(trackNumber(n))"
         started = Date()
         elapsed = 0
+        speedSamples = []
         startClock()
         status.ripStarted()
         let reporter = makeReporter()
@@ -539,19 +706,27 @@ final class RipModel {
                 BinXLDResetCancel()
                 let awake = StayAwake(reason: "Bin is ripping a CD")
                 defer { awake.release() }
-                let result = try Ripper(disc: disc, reporter: reporter).rerip(discFolder: folder, track: n, options: RipOptions())
-                handle.close(eject: eject)
-                onMain { self.reripFinished(result, ejected: eject, previous: previous, previousRow: previousRow) }
+                let result = try Ripper(disc: disc, reporter: reporter).rerip(discFolder: folder, track: n, album: album, options: RipOptions())
+                let clean = result.replaced && result.new.outcome != .suspect
+                let allClean = clean && !othersSuspect
+                let ejectNow = eject && allClean
+                if ejectNow { handle.close(eject: true) } else if allClean { handle.close(eject: false) }
+                onMain { self.reripFinished(result, ejected: ejectNow, previous: previous, previousRow: previousRow) }
             } catch {
+                let cancelled = BinXLDCancelRequested()
                 handle.close(eject: false)
                 onMain {
                     self.map.tracks[n] = previous
                     self.rows[n] = previousRow
                     self.reripping = nil
+                    self.reripQueue = []
+                    self.currentTrack = nil
                     self.stopClock()
+                    self.elapsed = self.ripElapsed
                     self.screen = .done
-                    self.problem = BinXLDCancelRequested() ? nil : "\(error)"
+                    self.problem = cancelled ? nil : Ripper.describe(error)
                     self.status.ripEnded(nil)
+                    _ = self.quitIfAsked()
                 }
             }
         }
@@ -559,6 +734,7 @@ final class RipModel {
 
     private func reripFinished(_ r: Ripper.ReripResult, ejected: Bool, previous: TrackReadMap?, previousRow: RowState?) {
         stopClock()
+        elapsed = ripElapsed
         reripping = nil
         currentTrack = nil
         guard var report else { return }
@@ -574,13 +750,18 @@ final class RipModel {
         }
         report.album = Outcomes.album(report.tracks.map(\.verdict.outcome))
         report.albumFolder = r.albumFolder
-        let discName = report.discFolder?.lastPathComponent
-        report.discFolder = report.discFolder?.lastPathComponent.hasPrefix("Disc ") == true
-            ? r.albumFolder.appendingPathComponent(discName ?? "") : r.albumFolder
+        if let disc = report.discFolder {
+            report.discFolder = Naming.isDiscFolder(disc.lastPathComponent) ? r.albumFolder.appendingPathComponent(disc.lastPathComponent) : r.albumFolder
+        }
         self.report = report
         self.ejected = ejected
         lastRerip = r
         screen = .done
+        if quitIfAsked() { return }
+        if !reripQueue.isEmpty {
+            rerip(reripQueue.removeFirst(), continuing: true)
+            return
+        }
         status.ripEnded(DoneSummary(model: self))
     }
 
@@ -615,7 +796,7 @@ final class RipModel {
                     try? self.config.save()
                 }
             } catch {
-                await MainActor.run { [weak self] in self?.problem = "\(error)" }
+                await MainActor.run { [weak self] in self?.problem = Ripper.describe(error) }
             }
         }
     }

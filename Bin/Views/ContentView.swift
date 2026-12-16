@@ -56,16 +56,19 @@ struct TitleStrip: View {
 
     var body: some View {
         // As the mockups lay it out: room for the window buttons, the name centred in what's left, the drive.
+        // The name in the middle of the window, whatever the drive's text at the right is: centred in what was
+        // left beside it, it moved as that text changed ("2.03", "Ejected").
         HStack(spacing: 12) {
-            Color.clear.frame(width: 52, height: 12)
-            Text("Bin").pixelLabel(11, BinColor.soft)
-                .frame(maxWidth: .infinity)
-                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
             HStack(spacing: 6) { driveState }
         }
         .padding(.horizontal, 14)
         .frame(height: 40)
         .frame(maxWidth: .infinity)
+        .overlay {
+            Text("Bin").pixelLabel(11, BinColor.soft)
+                .accessibilityAddTraits(.isHeader)
+        }
         .background(BinColor.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(BinColor.hairline).frame(height: 1) }
     }
@@ -75,8 +78,12 @@ struct TitleStrip: View {
             if model.screen == .wrongDrive || !model.driveIsCalibrated {
                 let shown = drive   // the enclosure, as the person knows the drive (mockup 5)
                 Glyph(.cross, pixel: 2).foregroundStyle(BinColor.failure).scaleEffect(1)
-                Text("\(shown.vendor) \(shown.product) · \(shown.revision)").terminal(15, BinColor.failureText)
-                    .accessibilityLabel("Wrong drive: \(shown.vendor) \(shown.product), revision \(shown.revision)")
+                // Another SuperDrive looks the same from outside: what differs is the mechanism inside it.
+                let inside = drive.matches(DriveConstants.enclosure) ? model.mechanism : nil
+                let name = inside.map { "\(shown.vendor) \(shown.product) · \($0.product.split(separator: " ").last ?? "") \($0.revision)" }
+                    ?? "\(shown.vendor) \(shown.product) · \(shown.revision)"
+                Text(name).terminal(15, BinColor.failureText)
+                    .accessibilityLabel("Wrong drive: \(name)")
             } else {
                 Glyph(.lampOn, pixel: 2).foregroundStyle(BinColor.accent)
                 Text("\(drive.vendor) \(drive.product) · \(model.ejected ? "Ejected" : drive.revision)").terminal(15, BinColor.soft)

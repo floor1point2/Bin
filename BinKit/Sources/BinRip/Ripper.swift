@@ -115,7 +115,9 @@ enum FLACFile {
 
 public final class Ripper {
     let disc: OpenDisc
-    weak var reporter: RipReporter?
+    /// Held for as long as the ripper: a reporter made in the call (`Ripper(disc:reporter: Console())`) has no
+    /// other owner.
+    let reporter: RipReporter?
 
     public init(disc: OpenDisc, reporter: RipReporter) {
         self.disc = disc
@@ -152,6 +154,7 @@ public final class Ripper {
 
     static func facts(_ r: BinXLDTrackResult, decoded: UInt32?, secondPass: Bool) -> TrackFacts {
         var f = TrackFacts()
+        f.accurateRipSettled = r.accurateRipSettled
         f.accurateRipStatus = r.accurateRipStatus
         f.accurateRipSubmissions = r.accurateRipTotalSubmissions
         f.accurateRipConfidence = max(r.accurateRipV1Confidence, r.accurateRipV2Confidence)
@@ -162,6 +165,23 @@ public final class Ripper {
         f.inconsistency = r.inconsistency
         f.decodedCRC32 = decoded
         return f
+    }
+
+    /// A track's file name on disk (OUT6, OUT12), as the rip and a re-rip of a track with no file both make it.
+    static func trackFileName(album: AlbumMetadata, audioNumbers: [Int], track n: Int) -> String {
+        let differ = Naming.trackArtistsDiffer(audioNumbers.map { album.track($0)?.artist ?? album.albumArtist })
+        let t = album.track(n)
+        return Naming.fileSystemName(Naming.trackFile(number: n, trackCount: audioNumbers.count, title: t?.title ?? "",
+                                                      artist: differ ? (t?.artist ?? "") : nil))
+    }
+
+    /// The sample after a track's last, when the next track is audio: where its post-track samples are read
+    /// from if the next track's own read didn't supply them.
+    func postTrackIndex(of i: Int) -> Int64? {
+        let tracks = disc.tracks
+        guard i + 1 < tracks.count, tracks[i + 1].isAudio else { return nil }
+        let (index, length) = Ripper.span(of: i, in: tracks, includeHTOA: DriveConstants.includeHiddenTrackOneAudio)
+        return index + length
     }
 
     /// Loads AccurateRip (RP2). Returns a line for the log.
@@ -209,16 +229,13 @@ public final class Ripper {
         let trackTotal = audio.count
 
         // Names (OUT3, OUT6, OUT8).
-        let artistsDiffer = Naming.trackArtistsDiffer(audio.map { album.track(Int($0.number))?.artist ?? album.albumArtist })
-        func fileName(_ n: Int) -> String {
-            let t = album.track(n)
-            let display = Naming.trackFile(number: n, trackCount: trackTotal, title: t?.title ?? "",
-                                           artist: artistsDiffer ? (t?.artist ?? "") : nil)
-            return Naming.fileSystemName(display)
-        }
+        let audioNumbers = audio.map { Int($0.number) }
+        func fileName(_ n: Int) -> String { Ripper.trackFileName(album: album, audioNumbers: audioNumbers, track: n) }
         let folderArtist = album.albumArtistForFolder.isEmpty ? album.albumArtist : album.albumArtistForFolder
+        // Room left for ".cue" and ".log" (a name of 255 bytes with the extension added failed after the rip).
         let sidecar = Naming.fileSystemName(Naming.sidecarBase(artist: folderArtist, album: album.album,
-                                                               disc: album.discTotal > 1 ? album.discNumber : nil))
+                                                               disc: album.discTotal > 1 ? album.discNumber : nil),
+                                            maxBytes: Naming.sidecarMaxBytes)
 
         let work = try WorkingFolder(placement: placement)
         report.workingFolder = work.url
@@ -262,6 +279,25 @@ public final class Ripper {
         var facts: [Int: TrackFacts] = [:]
         var names: [Int: String] = [:]
         var arText: [Int: String] = [:]
+        // AccurateRip's answer for a track is asked for once, and only when the samples after it have been
+        // read: XLD's validator settles it the first time it is asked, and a match at another pressing's offset
+        // needs the next track's first 2,352 samples, which arrive while that track is read. Asking as each track
+        // ended (until 2026-12-16) settled such a pressing's tracks as mismatches.
+        var unsettled: [(n: Int, i: Int)] = []
+        var lines: [Int: (String, String)] = [:]
+        func settle(_ n: Int, _ t: BinXLDTrack) {
+            unsettled.removeAll { $0.n == n }
+            guard let before = facts[n], before.ripped else { return }
+            let r = disc.xld.result(forTrack: t.number, settleAccurateRip: true)
+            let f = Ripper.facts(r, decoded: before.decodedCRC32, secondPass: false)
+            facts[n] = f
+            arText[n] = Ripper.accurateRipText(r)
+            reporter?.trackRead(TrackReadResult(track: n, pass: .copy, facts: f, accurateRipText: arText[n]!))
+            if let l = lines[n] { say(l.0 + arText[n]! + l.1) }
+        }
+        func settleThoseReady() {
+            for u in unsettled where disc.xld.postTrackSamplesCommitted(forTrack: tracks[u.i].number) { settle(u.n, tracks[u.i]) }
+        }
         for (i, t) in tracks.enumerated() where t.isAudio && wanted.contains(Int(t.number)) {
             let n = Int(t.number)
             let (index, length) = Ripper.span(of: i, in: tracks, includeHTOA: DriveConstants.includeHiddenTrackOneAudio)
@@ -269,11 +305,14 @@ public final class Ripper {
             names[n] = name
             let path = discDir.appendingPathComponent(name).path
             let started = Date()
+            var checkedEarlier = unsettled.isEmpty
             do {
                 try disc.xld.ripTrack(t.number, index: index, length: length, toFile: path, testMode: false,
                                       compressionLevel: DriveConstants.flacCompressionLevel,
                                       verifyEncoding: DriveConstants.flacVerify) { [weak self] p in
                     self?.reporter?.read(ReadProgress(p, track: n, pass: .copy))
+                    // The track before has its post-track samples once this one is 2,352 samples in.
+                    if !checkedEarlier, p.done >= 2352 { checkedEarlier = true; settleThoseReady() }
                 }
             } catch {
                 reporter?.endProgress()
@@ -288,17 +327,25 @@ public final class Ripper {
                 continue
             }
             reporter?.endProgress()
-            let r = disc.xld.result(forTrack: t.number)
+            let r = disc.xld.result(forTrack: t.number, settleAccurateRip: false)
             try FLACFile.writeTags(path, Tags.comments(album: album, track: n, trackTotal: trackTotal,
                                                        disc: Tags.DiscFacts(isrc: t.isrc, mcn: disc.xld.mcn, preEmphasis: t.preEmphasis),
                                                        encoder: Bin.encoderTag))
             let decoded = FLACFile.decodedCRC(path)
             facts[n] = Ripper.facts(r, decoded: decoded, secondPass: false)
-            arText[n] = Ripper.accurateRipText(r)
-            reporter?.trackRead(TrackReadResult(track: n, pass: .copy, facts: facts[n]!, accurateRipText: arText[n]!))
-            say(String(format: "Track %02d  %@  CRC32 %08X  decoded %@  %@  errors %d  %.0fs",
-                       n, TimeFormat.msf(length), r.crc32, decoded.map { String(format: "%08X", $0) } ?? "FAILED",
-                       arText[n]!, r.readErrors + r.skipped, Date().timeIntervalSince(started)))
+            lines[n] = (String(format: "Track %02d  %@  CRC32 %08X  decoded %@  ",
+                               n, TimeFormat.msf(length), r.crc32, decoded.map { String(format: "%08X", $0) } ?? "FAILED"),
+                        String(format: "  errors %d  %.0fs", r.readErrors + r.skipped, Date().timeIntervalSince(started)))
+            unsettled.append((n, i))
+            // The last track needs no samples after it; any other waits for the next track's read.
+            if disc.xld.postTrackSamplesCommitted(forTrack: t.number) { settle(n, t) }
+            else { reporter?.trackRead(TrackReadResult(track: n, pass: .copy, facts: facts[n]!, accurateRipText: "")) }
+        }
+        // Whatever is still waiting: the next track wasn't read (it failed, it is a data track, or it wasn't
+        // asked for). Its first samples are read for the purpose, as XLD does for a track it skips.
+        for u in unsettled {
+            if let after = postTrackIndex(of: u.i) { _ = disc.xld.commitPostTrackSamples(forTrack: tracks[u.i].number, from: after) }
+            settle(u.n, tracks[u.i])
         }
 
         // Second pass where AccurateRip can't vouch (RP3). AccurateRip's
@@ -406,8 +453,9 @@ public final class Ripper {
 
     /// Rips one track of an album already ripped from this disc. The better
     /// result replaces the worse (a tie keeps the earlier file); the log
-    /// records both.
-    public func rerip(discFolder: URL, track n: Int, options: RipOptions) throws -> ReripResult {
+    /// records both. A track whose first read failed has no file to take
+    /// its name and tags from: those come from `album`, which is then needed.
+    public func rerip(discFolder: URL, track n: Int, album: AlbumMetadata? = nil, options: RipOptions) throws -> ReripResult {
         let fm = FileManager.default
         guard let logURL = (try fm.contentsOfDirectory(at: discFolder, includingPropertiesForKeys: nil)).first(where: { $0.pathExtension == "log" }) else {
             throw RipError("No log in \(discFolder.path); re-rip needs the folder a Bin rip made.")
@@ -417,16 +465,31 @@ public final class Ripper {
         guard ids.accurateRip == disc.accurateRipID.string else {
             throw RipError("The disc in the drive (\(disc.accurateRipID.string)) isn't the one this folder was ripped from (\(ids.accurateRip ?? "no disc ID in its log")).")
         }
-        let prefix = String(format: disc.audioTracks.count >= 100 ? "%03d. " : "%02d. ", n)
-        guard let existing = (try fm.contentsOfDirectory(at: discFolder, includingPropertiesForKeys: nil))
-            .first(where: { $0.pathExtension == "flac" && $0.lastPathComponent.hasPrefix(prefix) }) else {
-            throw RipError("No file for track \(n) in \(discFolder.lastPathComponent).")
-        }
         guard let i = disc.tracks.firstIndex(where: { Int($0.number) == n && $0.isAudio }) else {
             throw RipError("Track \(n) isn't an audio track on this disc.")
         }
         let t = disc.tracks[i]
-        let old = RipSummary.latestOutcomes(inLog: logText)[n]?.outcome
+        let audioNumbers = disc.audioTracks.map { Int($0.number) }
+        let prefix = String(format: audioNumbers.count >= 100 ? "%03d. " : "%02d. ", n)
+        let existing = (try fm.contentsOfDirectory(at: discFolder, includingPropertiesForKeys: nil))
+            .first(where: { $0.pathExtension == "flac" && $0.lastPathComponent.hasPrefix(prefix) })
+        // Where the track's file goes and the tags it gets: the earlier file's, or for a track that was never
+        // written (its read failed, RP6), the album's fields.
+        let target: URL
+        let tags: [String]
+        if let existing {
+            target = existing
+            tags = FLACFile.readTags(existing.path)
+        } else if let album {
+            target = discFolder.appendingPathComponent(Ripper.trackFileName(album: album, audioNumbers: audioNumbers, track: n))
+            tags = Tags.comments(album: album, track: n, trackTotal: audioNumbers.count,
+                                 disc: Tags.DiscFacts(isrc: t.isrc, mcn: disc.xld.mcn, preEmphasis: t.preEmphasis),
+                                 encoder: Bin.encoderTag)
+        } else {
+            throw RipError("Track \(n) has no file in \(discFolder.lastPathComponent): its first read failed, so its name and tags have to come from the album's fields. Re-rip it from Bin's window with the disc in.")
+        }
+        let latest = RipSummary.latestOutcomes(inLog: logText)
+        let old = latest[n]?.outcome
 
         say(loadAccurateRip(options.useAccurateRip))
         disc.xld.prepareRip(withOffset: options.readOffset, retryCount: options.retryCount,
@@ -436,56 +499,88 @@ public final class Ripper {
         let temp = discFolder.appendingPathComponent(".bin-rerip-\(n).flac")
         try? fm.removeItem(at: temp)
         let (index, length) = Ripper.span(of: i, in: disc.tracks, includeHTOA: DriveConstants.includeHiddenTrackOneAudio)
+
+        let f: TrackFacts, verdict: Verdict, replace: Bool, r: BinXLDTrackResult
         do {
             try disc.xld.ripTrack(t.number, index: index, length: length, toFile: temp.path, testMode: false,
                                   compressionLevel: DriveConstants.flacCompressionLevel, verifyEncoding: DriveConstants.flacVerify) { [weak self] p in
                 self?.reporter?.read(ReadProgress(p, track: n, pass: .copy))
             }
+            reporter?.endProgress()
+            try FLACFile.writeTags(temp.path, tags)
+            // The next track isn't read here, so the samples after this one are read for the purpose before
+            // AccurateRip is asked (a match at another pressing's offset needs them; see `rip`).
+            if let after = postTrackIndex(of: i) { _ = disc.xld.commitPostTrackSamples(forTrack: t.number, from: after) }
+            var facts = Ripper.facts(disc.xld.result(forTrack: t.number), decoded: FLACFile.decodedCRC(temp.path), secondPass: false)
+            if facts.needsSecondPass {
+                try disc.xld.ripTrack(t.number, index: index, length: length, toFile: nil, testMode: true,
+                                      compressionLevel: 0, verifyEncoding: false) { [weak self] p in
+                    self?.reporter?.read(ReadProgress(p, track: n, pass: .secondRead))
+                }
+                reporter?.endProgress()
+                facts = Ripper.facts(disc.xld.result(forTrack: t.number), decoded: facts.decodedCRC32, secondPass: true)
+            }
+            facts.otherTracksMatchAccurateRip = latest.contains { $0.key != n && $0.value.outcome == .accurate }
+            f = facts
+            verdict = Outcomes.verdict(f)
+            // The better replaces the worse. With no earlier file the new one is kept whatever it is (RP6); with
+            // an earlier file whose outcome the log doesn't give, only a read that isn't SUSPECT replaces it.
+            replace = existing == nil ? true : (old.map { verdict.outcome > $0 } ?? (verdict.outcome != .suspect))
+            r = disc.xld.result(forTrack: t.number)
+            if replace {
+                try WorkingFolderFlush.flush(temp)
+                if let existing {
+                    var trashed: NSURL?
+                    try fm.trashItem(at: existing, resultingItemURL: &trashed)
+                    do { try fm.moveItem(at: temp, to: target) }
+                    catch {
+                        // Never an album without its track: the earlier file comes back.
+                        if let back = trashed as URL? { try? fm.moveItem(at: back, to: existing) }
+                        throw error
+                    }
+                } else {
+                    try fm.moveItem(at: temp, to: target)
+                }
+            } else {
+                try fm.removeItem(at: temp)
+            }
         } catch {
+            // A re-rip that stops, by Cancel or a failure in either read, leaves nothing of itself in the album
+            // (OUT13); one that failed is noted in the log (RP7).
             reporter?.endProgress()
             try? fm.removeItem(at: temp)
-            throw error
-        }
-        reporter?.endProgress()
-        // Same tags as the earlier file.
-        try FLACFile.writeTags(temp.path, FLACFile.readTags(existing.path))
-        var f = Ripper.facts(disc.xld.result(forTrack: t.number), decoded: FLACFile.decodedCRC(temp.path), secondPass: false)
-        if f.needsSecondPass {
-            try disc.xld.ripTrack(t.number, index: index, length: length, toFile: nil, testMode: true,
-                                  compressionLevel: 0, verifyEncoding: false) { [weak self] p in
-                self?.reporter?.read(ReadProgress(p, track: n, pass: .secondRead))
+            if !BinXLDCancelRequested(), let h = try? FileHandle(forWritingTo: logURL) {
+                h.seekToEndOfFile()
+                h.write("\n\n===== Re-rip of track \(n): failed =====\n\n    Error : \(Ripper.describe(error))\n    The earlier rip is as it was.\n".data(using: .utf8)!)
+                try? h.close()
             }
-            reporter?.endProgress()
-            f = Ripper.facts(disc.xld.result(forTrack: t.number), decoded: f.decodedCRC32, secondPass: true)
-        }
-        f.otherTracksMatchAccurateRip = RipSummary.latestOutcomes(inLog: logText)
-            .contains { $0.key != n && $0.value.outcome == .accurate }
-        let verdict = Outcomes.verdict(f)
-        let replace = old.map { verdict.outcome > $0 } ?? true
-        let r = disc.xld.result(forTrack: t.number)
-        if replace {
-            try WorkingFolderFlush.flush(temp)
-            try fm.trashItem(at: existing, resultingItemURL: nil)
-            try fm.moveItem(at: temp, to: existing)
-        } else {
-            try fm.removeItem(at: temp)
+            throw error
         }
 
         // Log both (RP7).
         var s = RipSummary()
-        s.title = "Bin summary: re-rip of track \(n), " + (replace ? "replaced the earlier rip" : "kept the earlier rip")
+        s.title = "Bin summary: re-rip of track \(n), " + (existing == nil ? "the first rip of it that was written" : replace ? "replaced the earlier rip" : "kept the earlier rip")
         s.accurateRipDiscID = disc.accurateRipID.string
         s.musicBrainzDiscID = disc.musicBrainzDiscID
-        s.notes = ["Earlier: \(old?.description ?? "unknown"). This read: \(verdict.outcome) (\(Ripper.accurateRipText(r))\(verdict.reasons.isEmpty ? "" : "; " + verdict.reasons.joined(separator: "; ")))"]
+        s.notes = ["Earlier: \(existing == nil ? "not ripped" : old?.description ?? "unknown"). This read: \(verdict.outcome) (\(Ripper.accurateRipText(r))\(verdict.reasons.isEmpty ? "" : "; " + verdict.reasons.joined(separator: "; ")))"]
         let kept = replace ? verdict.outcome : (old ?? verdict.outcome)
-        let keptCRC = replace ? f.crc32 : (RipSummary.latestOutcomes(inLog: logText)[n]?.crc32 ?? 0)
-        s.tracks = [RipSummary.Track(number: n, outcome: kept, crc32: keptCRC, detail: replace ? Ripper.accurateRipText(r) : "earlier rip kept")]
+        let keptCRC = replace ? f.crc32 : (latest[n]?.crc32 ?? 0)
+        let detail: String
+        if !replace { detail = "earlier rip kept" }
+        else {
+            switch verdict.outcome {
+            case .accurate: detail = Ripper.accurateRipText(r)
+            case .consistent: detail = verdict.reasons.joined(separator: "; ") + ", second read agrees"
+            case .suspect: detail = verdict.reasons.joined(separator: "; ")
+            }
+        }
+        s.tracks = [RipSummary.Track(number: n, outcome: kept, crc32: keptCRC, detail: detail)]
         // The album line covers every track, not just this one: the others' latest outcomes from the log.
-        var all = RipSummary.latestOutcomes(inLog: logText).mapValues(\.outcome)
+        var all = latest.mapValues(\.outcome)
         all[n] = kept
         s.albumOutcome = Outcomes.album(Array(all.values))
         let xldText = LogText.rewrite(disc.xld.logString(), xldDriveString: disc.xld.driveString, enclosure: disc.enclosure,
-                                      workingPath: temp.path, finalPath: existing.path)
+                                      workingPath: temp.path, finalPath: target.path)
         let appended = "\n\n===== Re-rip of track \(n) =====\n\n" + xldText + s.text()
         let h = try FileHandle(forWritingTo: logURL)
         h.seekToEndOfFile()
@@ -493,9 +588,15 @@ public final class Ripper {
         try h.close()
 
         // The album's suspect mark follows its logs (OUT9).
-        let album = discFolder.lastPathComponent.hasPrefix("Disc ") ? discFolder.deletingLastPathComponent() : discFolder
-        let albumURL = try AlbumState.setSuspect(album, AlbumState.anyDiscSuspect(album))
+        let albumDir = Naming.isDiscFolder(discFolder.lastPathComponent) ? discFolder.deletingLastPathComponent() : discFolder
+        let albumURL = try AlbumState.setSuspect(albumDir, AlbumState.anyDiscSuspect(albumDir))
         return ReripResult(number: n, old: old, new: verdict, facts: f, replaced: replace, albumFolder: albumURL)
+    }
+
+    /// An error in words: Bin's own as they are written, the system's by their description for people.
+    public static func describe(_ error: Error) -> String {
+        if !(type(of: error) is AnyClass) { return String(describing: error) }
+        return error.localizedDescription
     }
 }
 

@@ -85,8 +85,9 @@ public final class MusicBrainzClient: @unchecked Sendable {
         return try MusicBrainzParser.candidates(fromDiscIDResponse: data)
     }
 
-    /// The full release, reduced to the medium in the drive.
-    public func album(releaseID: String, discID: String?, trackCount: Int) throws -> AlbumMetadata {
+    /// The full release, reduced to the medium in the drive. `toc` tells
+    /// the discs of a set apart when the disc ID isn't attached to any.
+    public func album(releaseID: String, discID: String?, trackCount: Int, toc: DiscTOC? = nil) throws -> AlbumMetadata {
         var comps = URLComponents(url: base.appendingPathComponent("release/\(releaseID)"), resolvingAgainstBaseURL: false)!
         comps.queryItems = [
             URLQueryItem(name: "inc", value: "artist-credits labels recordings release-groups genres isrcs discids media"),
@@ -94,7 +95,7 @@ public final class MusicBrainzClient: @unchecked Sendable {
         ]
         let (data, resp) = try http.get(comps.url!)
         guard resp.statusCode == 200 else { throw HTTPError(status: resp.statusCode, url: comps.url!) }
-        return try MusicBrainzParser.album(fromRelease: data, discID: discID, trackCount: trackCount)
+        return try MusicBrainzParser.album(fromRelease: data, discID: discID, trackCount: trackCount, toc: toc)
     }
 }
 
@@ -179,7 +180,27 @@ public enum MusicBrainzParser {
         }.joined(separator: " ")
     }
 
-    public static func album(fromRelease data: Data, discID: String?, trackCount: Int) throws -> AlbumMetadata {
+    /// How far a medium's track lengths are from the disc's, in seconds
+    /// summed over the tracks; a track with no length in MusicBrainz counts
+    /// as far off.
+    static func lengthDistance(_ medium: JSON, _ toc: DiscTOC) -> Double {
+        let audio = toc.tracks.filter(\.isAudio)
+        let tracks = (medium["tracks"] as? [JSON]) ?? []
+        var total = 0.0
+        for (i, t) in audio.enumerated() {
+            let next = toc.tracks.first { $0.number == t.number + 1 }
+            let end = next.map { $0.isAudio ? $0.startSector : $0.startSector - 11_400 } ?? toc.leadOutSector
+            let seconds = Double(end - t.startSector) / 75
+            if i < tracks.count, let ms = tracks[i]["length"] as? Double ?? (tracks[i]["length"] as? Int).map(Double.init) {
+                total += abs(ms / 1000 - seconds)
+            } else {
+                total += 600
+            }
+        }
+        return total
+    }
+
+    public static func album(fromRelease data: Data, discID: String?, trackCount: Int, toc: DiscTOC? = nil) throws -> AlbumMetadata {
         let r = try object(data)
         var a = AlbumMetadata()
         a.source = .musicBrainz
@@ -204,17 +225,32 @@ public enum MusicBrainzParser {
         a.discID = discID
 
         let media = (r["media"] as? [JSON]) ?? []
-        a.discTotal = max(media.count, 1)
-        // The medium in the drive: the one listing this disc ID, else the
-        // first with the same number of tracks.
-        var medium = media.first { m in
+        // Discs to rip (OUT7): a DVD or Blu-ray in the same release is not one of them, so a CD with a DVD
+        // gets no `Disc 1` folder. A medium with no format given counts as a CD.
+        func isCD(_ m: JSON) -> Bool { (m["format"] as? String).map { $0.uppercased().contains("CD") } ?? true }
+        let cds = media.filter(isCD)
+        let discs = cds.isEmpty ? media : cds
+        a.discTotal = max(discs.count, 1)
+        // The medium in the drive: the one listing this disc ID; else, of those with the same number of tracks,
+        // the one whose track lengths are nearest the disc's (two discs of a set often have the same count:
+        // taking the first gave disc 2 the titles and the folder of disc 1).
+        var medium = discs.first { m in
             ((m["discs"] as? [JSON]) ?? []).contains { ($0["id"] as? String) == discID }
         }
-        if medium == nil { medium = media.first { ($0["track-count"] as? Int) == trackCount } }
-        guard let m = medium ?? media.first else {
+        if medium == nil {
+            let same = discs.filter { ($0["track-count"] as? Int) == trackCount }
+            if same.count > 1, let toc {
+                medium = same.min { lengthDistance($0, toc) < lengthDistance($1, toc) }
+            } else {
+                medium = same.first
+            }
+        }
+        guard let m = medium ?? discs.first else {
             throw ParseError(description: "the release has no media")
         }
-        a.discNumber = m["position"] as? Int ?? 1
+        // Its number among the discs to rip, not among every medium.
+        let position = m["position"] as? Int
+        a.discNumber = (discs.firstIndex { ($0["position"] as? Int) == position && position != nil }).map { $0 + 1 } ?? position ?? 1
         for (i, t) in ((m["tracks"] as? [JSON]) ?? []).enumerated() {
             let rec = t["recording"] as? JSON
             let tc = credit(t["artist-credit"] ?? rec?["artist-credit"])

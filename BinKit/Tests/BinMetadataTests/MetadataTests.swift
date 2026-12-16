@@ -163,3 +163,44 @@ func fixture(_ name: String) throws -> Data {
         #expect(r.width == 500)
     }
 }
+
+@Suite struct MediumChoice {
+    /// A release of two CDs with the same number of tracks and a DVD, none with a disc ID attached.
+    static func release(dvd: Bool = true) -> Data {
+        func medium(_ position: Int, _ format: String, _ titles: [String], _ seconds: [Int]) -> [String: Any] {
+            ["position": position, "format": format, "track-count": titles.count, "discs": [],
+             "tracks": zip(titles, seconds).map { ["title": $0.0, "length": $0.1 * 1000] }]
+        }
+        var media = [medium(1, "CD", ["One A", "One B", "One C"], [200, 210, 220]),
+                     medium(2, "CD", ["Two A", "Two B", "Two C"], [100, 300, 150])]
+        if dvd { media.append(medium(3, "DVD-Video", ["Film"], [3000])) }
+        return try! JSONSerialization.data(withJSONObject: ["id": "r", "title": "Set", "media": media])
+    }
+    static func toc(_ seconds: [Int]) -> DiscTOC {
+        var start = 0
+        var tracks: [DiscTOC.Track] = []
+        for (i, s) in seconds.enumerated() {
+            tracks.append(DiscTOC.Track(number: i + 1, startSector: start, isAudio: true))
+            start += s * 75
+        }
+        return DiscTOC(tracks: tracks, leadOutSector: start)
+    }
+
+    @Test func theDiscWhoseLengthsMatch() throws {
+        let two = try MusicBrainzParser.album(fromRelease: Self.release(), discID: "x", trackCount: 3, toc: Self.toc([101, 299, 150]))
+        #expect(two.discNumber == 2)
+        #expect(two.tracks.first?.title == "Two A")
+        let one = try MusicBrainzParser.album(fromRelease: Self.release(), discID: "x", trackCount: 3, toc: Self.toc([200, 211, 219]))
+        #expect(one.discNumber == 1)
+        #expect(one.tracks.first?.title == "One A")
+    }
+    @Test func aDVDIsNotADiscToRip() throws {
+        let a = try MusicBrainzParser.album(fromRelease: Self.release(), discID: "x", trackCount: 3, toc: Self.toc([200, 210, 220]))
+        #expect(a.discTotal == 2)
+        var media = try JSONSerialization.jsonObject(with: Self.release()) as! [String: Any]
+        media["media"] = [(media["media"] as! [[String: Any]])[0], (media["media"] as! [[String: Any]])[2]]
+        let single = try MusicBrainzParser.album(fromRelease: JSONSerialization.data(withJSONObject: media), discID: "x", trackCount: 3)
+        #expect(single.discTotal == 1)
+        #expect(single.discNumber == 1)
+    }
+}
