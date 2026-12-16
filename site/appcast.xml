@@ -6,13 +6,13 @@
     <description>Updates for Bin</description>
     <language>en</language>
     <item>
-      <title>Bin 0.0.1</title>
-      <pubDate>Sat, 12 Dec 2026 15:08:17 +0000</pubDate>
-      <sparkle:version>202612120707</sparkle:version>
-      <sparkle:shortVersionString>0.0.1</sparkle:shortVersionString>
+      <title>Bin 0.0.2</title>
+      <pubDate>Wed, 16 Dec 2026 01:42:25 +0000</pubDate>
+      <sparkle:version>202612151741</sparkle:version>
+      <sparkle:shortVersionString>0.0.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[<p>Bin now starts: libFLAC is built into the app instead of loaded from Homebrew.</p>]]></description>
-      <enclosure url="https://bin.floor1point2.com/downloads/Bin-0.0.1-202612120707.zip" type="application/octet-stream" sparkle:edSignature="DMLHXGwB7fhzA+R5hWCYJhfyPDQRmWpNUnTKb2yrfgpUyF1aDRvcjRU2/q2F9SO7fuiVvPkHtaHMLl8ccqXCBg==" length="1719795" />
+      <description><![CDATA[<p>Long album names wrap onto a second line instead of being cut off.</p>]]></description>
+      <enclosure url="https://bin.floor1point2.com/downloads/Bin-0.0.2-202612151741.zip" type="application/octet-stream" sparkle:edSignature="O5FBrcStTbVJruIrEar2AomouSyMN7dViAsSnrg/y0PRjQaLf0KyNNdyTNGWMAb2RXA9bf2hJP5DQ1JxnhdmDw==" length="1721651" />
     </item>
   </channel>
 </rss>
