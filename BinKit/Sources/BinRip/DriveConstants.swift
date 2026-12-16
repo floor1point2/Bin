@@ -7,7 +7,7 @@ import Foundation
 
 public enum Bin {
     /// Bin's version, as the log and the ENCODER tag give it.
-    public static let version = "0.0.2"
+    public static let version = "0.0.3"
     public static let xldCoreRevision = "r663"
     public static var encoderTag: String { "Bin \(version) (X Lossless Decoder \(xldCoreRevision) core)" }
 }
