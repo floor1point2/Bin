@@ -8,7 +8,7 @@ Insert a disc, and Bin produces a bit-exact FLAC rip with tags, cover art, a cue
 - **One drive.** Bin is calibrated for a single Apple USB SuperDrive (firmware 2.03, an HL-DT-ST GX50N inside). Read offset, cache handling and read speed are measured once and built in. Bin refuses to rip on any other drive rather than rip with the wrong settings.
 - **Verified.** Every rip is a secure rip with re-reads on error, checked against AccurateRip. A disc AccurateRip doesn't know is read twice. Each track ends as ACCURATE, CONSISTENT or SUSPECT, and the three are never shown as the same checkmark.
 
-![Bin's window after an accurate rip](design/mockups/4-done-accurate.png)
+![Bin's window after an accurate rip: the album's cover and details, and twelve tracks each marked Accurate](site/window.jpg)
 
 The name comes from BIN/CUE, the classic disc-image pair. Bin is the companion to Cue, a player, and one of a family of small Mac apps with Blit and Rune.
 

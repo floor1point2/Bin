@@ -74,18 +74,19 @@ body.github { width: 1280px; height: 640px; }
     <div class="tracks" id="tracks"></div>
     <div class="strip">
       <span class="badge">ACCURATE</span>
-      <span class="summary">12 TRACKS · CONFIDENCE 3 OR BETTER · 2 RE-READS · 07:21</span>
+      <span class="summary">12 TRACKS · CONFIDENCE 3 OR BETTER · 07:21</span>
     </div>
   </div>
 </div>
 <script>
   // #card or #github picks the size.
   document.body.classList.add(location.hash === "#github" ? "github" : "card");
-  // The last four tracks before the strip, as the window shows them; track 7 had two re-reads.
+  // Four tracks from the middle of the disc. No re-read cells here (the window's rip had two, in track 7):
+  // without the window's legend, two grey cells in a yellow row read as a rendering fault.
   const tracks = [
     ["05", "Not Afraid", "02:47", []],
     ["06", "Put the Wood to Her", "00:44", []],
-    ["07", "My Brain", "06:25", [9, 10]],
+    ["07", "My Brain", "06:25", []],
     ["08", "Any Dog", "03:29", []],
   ];
   const cells = 44;

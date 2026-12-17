@@ -2,6 +2,7 @@
 // easily reach (wrong drive, consistent, suspect, several releases), against design/mockups. Driven by launch
 // arguments, as Cue's harnesses are:
 //   Bin.app/Contents/MacOS/Bin -BinState done-suspect [-BinSnapshot /path/to.png] [-BinAlbum "A long title"]
+//   [-BinCover /path/to/cover.jpg]
 // States: no-drive, no-disc, disc-read, choose-release, ripping, done-accurate, done-consistent, done-suspect,
 // wrong-drive. With -BinState the drive and the disc are not watched: nothing touches the drive.
 
@@ -39,6 +40,8 @@ enum DebugStates {
             if let artist = UserDefaults.standard.string(forKey: "BinArtist") { a.albumArtist = artist; a.albumArtistForFolder = artist }
             let discs = UserDefaults.standard.integer(forKey: "BinDiscs")
             if discs > 1 { a.discTotal = discs; a.discNumber = 2 }
+            // -BinCover: an image file as the album's cover (for screenshots; nothing is written).
+            if let path = UserDefaults.standard.string(forKey: "BinCover") { m.coverImage = NSImage(contentsOfFile: path) }
             m.album = a
             m.map = DiscReadMap(lengths: Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, $0.length) }))
             m.rows = Dictionary(uniqueKeysWithValues: tracks.map { ($0.number, RowState.waiting) })
