@@ -144,7 +144,7 @@ The bridge grew CD-Text, XLD's metadata for its cue sheet writer, the choice of 
 
 `bin` commands: `rip`, `rerip <folder> --track N`, `lookup` (metadata and names without ripping), `drive` (identity, lock, constants; `--cache` for XLD's cache test, never part of a rip), `config`, `unfinished`. `--offset` and `--retries` remain as hidden overrides for testing.
 
-**Licensing.** cdparanoia is LGPL 2.1. XLD's own files carry mixed notices and need a file-by-file review. The source notes that third-party access to AccurateRip is regulated. None of this blocks a private personal tool. All of it has to be settled before Bin is ever distributed or its repository made public.
+**Licensing.** cdparanoia is LGPL 2.1. XLD's own files carry mixed notices and need a file-by-file review. The source notes that third-party access to AccurateRip is regulated. None of this blocks a private personal tool. All of it has to be settled before Bin is ever distributed or its repository made public. *Reviewed 2026-12-17, before making the repository public:* every part and its terms are now listed in `THIRD_PARTY.md`. cdparanoia's library files are LGPL 2.1, but `paranoia/cachetest.c` is GPL 2 or later and is compiled in through `XLDCDDARipper.m`, so a built Bin contains GPL code. XLD's tree has no license file and its headers say only "All rights reserved"; SourceForge lists Open Software License 3.0, the Hydrogenaudio wiki and MacPorts say GPL. Not settled: which of those tmkk intends (he hasn't been asked). AccurateRip's terms require prior agreement for any third-party program; none has been asked for. Publishing the source doesn't touch AccurateRip; handing out the app would, so the site stays unlisted with no download.
 
 ## Ripping requirements
 
@@ -409,5 +409,5 @@ Set up 2026-12-12, at the user's request, as Cue's (Cue PRD › Releases): an ap
 - **FLAC only** (the user, 2026-12-11).
 - **The rip location is a setting; Bin doesn't rip straight to the library** (the user, 2026-12-11).
 - **Organization follows the existing library; design follows Cue** (the user, 2026-12-11).
-- **The repository is private, under floor1point2** (2026-12-11).
+- **The repository is private, under floor1point2** (2026-12-11). *2026-12-17:* prepared for going public as open source (the user): README rewritten, `THIRD_PARTY.md` added, the tree and history checked for secrets (none). Bin's own code is GPL 2 or later (`LICENSE`), the license of the cdparanoia file already compiled in and the likeliest reading of XLD's; it can be changed if tmkk says otherwise, since all of it is the user's.
 - **Releases as Cue's: Developer ID, notarized, Sparkle updates signed with the family key, from bin.floor1point2.com** (the user, 2026-12-12). The site is unlisted until the licensing review.
