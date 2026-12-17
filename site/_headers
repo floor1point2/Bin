@@ -1,6 +1,7 @@
-# Cloudflare Pages headers.
+# Cloudflare Pages headers. floor1point2.com is allowed for one script and its font: the Floor 1.2
+# bar at the top of the page (index.html).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://floor1point2.com; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self' https://floor1point2.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
 

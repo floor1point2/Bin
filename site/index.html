@@ -86,6 +86,14 @@
 </style>
 </head>
 <body>
+
+<!-- The Floor 1.2 bar: links to floor1point2.com and the studio's other apps, drawn by
+     floor1point2.com/bar.js (built there from its apps.json). The element reserves the bar's
+     31 px so nothing moves when it draws; if the script can't load, onerror removes it and the
+     page is as it was. The one thing this page loads from another server (_headers allows it). -->
+<floor12-bar style="display:block;height:31px;background:#0a0a0a;border-bottom:1px solid #2b2b2b"></floor12-bar>
+<script src="https://floor1point2.com/bar.js" async onerror="this.previousElementSibling.remove()"></script>
+
 <header>
   <div class="wrap">
     <a class="mark" href="/"><img src="icon.png" alt="">BIN</a>
