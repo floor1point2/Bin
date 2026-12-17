@@ -17,8 +17,8 @@
 #   INSTALL=1 scripts/release.sh        # …then replace /Applications/Bin.app (quit Bin first)
 #   SKIP_NOTARIZE=1 scripts/release.sh  # sign and export only
 #   PUBLISH=1 NOTES="What changed" scripts/release.sh
-#                                       # …then sign the zip with the family key, put it in site/downloads/ (for
-#                                       # Sparkle only: the page has no download, closed alpha), write
+#                                       # …then sign the zip with the family key, put it in site/downloads/ (under
+#                                       # its own name for Sparkle, and as Bin.zip for the page's Download), write
 #                                       # site/appcast.xml, deploy site/ to bin.floor1point2.com and commit the two
 #   SITE_ONLY=1 scripts/release.sh      # redeploy site/ as it is
 #
@@ -172,7 +172,8 @@ if [[ "${PUBLISH:-0}" == 1 ]]; then
     if [[ -e "$BEFORE/appcast.xml" ]]; then cp -p "$BEFORE/appcast.xml" site/appcast.xml; else rm -f site/appcast.xml; fi
   }
   rm -f site/downloads/Bin*.zip             # the site keeps the current release only
-  cp "$ZIP" "site/downloads/$NAME"          # no stable name: the page has no Download link (closed alpha)
+  cp "$ZIP" "site/downloads/$NAME"          # Sparkle's
+  cp "$ZIP" site/downloads/Bin.zip          # the page's Download button (the same bytes: one blob in git)
   NOTES_HTML=$(printf '%s' "${NOTES:-Fixes and improvements.}" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
   cat > site/appcast.xml <<XML
 <?xml version="1.0" encoding="utf-8"?>

@@ -3,9 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
 <title>Bin · secure, verified FLAC from one CD drive</title>
-<meta name="description" content="A native macOS CD ripper: secure, verified, maximum-compression FLAC from one Apple USB SuperDrive.">
+<meta name="description" content="A native macOS CD ripper: secure, verified, maximum-compression FLAC from one Apple USB SuperDrive. Free and open source.">
+<link rel="canonical" href="https://bin.floor1point2.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bin.floor1point2.com/">
+<meta property="og:site_name" content="Bin">
+<meta property="og:title" content="Bin · secure, verified FLAC from one CD drive">
+<meta property="og:description" content="A native macOS CD ripper: secure, verified, maximum-compression FLAC from one Apple USB SuperDrive. Free and open source.">
+<meta property="og:image" content="https://bin.floor1point2.com/brand/bin-card-1200x630.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bin's name and icon over four tracks of a finished rip, each read fully and marked Accurate.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bin · secure, verified FLAC from one CD drive">
+<meta name="twitter:description" content="A native macOS CD ripper: secure, verified, maximum-compression FLAC from one Apple USB SuperDrive. Free and open source.">
+<meta name="twitter:image" content="https://bin.floor1point2.com/brand/bin-card-1200x630.png">
 <link rel="icon" href="favicon.png" type="image/png">
 <style>
   @font-face { font-family: Silkscreen; src: url(fonts/Silkscreen-Regular.ttf) format("truetype"); font-display: swap; }
@@ -36,7 +49,6 @@
   .hero p strong { color: var(--bright); font-weight: 500; }
   .download { text-align: right; }
   .button { display: inline-block; padding: 14px 30px; border-radius: 999px; background: var(--accent); color: #0a0a0a; text-decoration: none; font-family: Silkscreen, monospace; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; }
-  .button[aria-disabled="true"] { background: transparent; color: var(--dim); border: 1px solid var(--border); cursor: default; }
   .download .meta { margin-top: 12px; color: var(--secondary); }
   .download .note { margin: 8px 0 0; max-width: 21em; margin-left: auto; color: var(--dim); font-size: 14px; }
 
@@ -88,20 +100,20 @@
       <p><strong>A CD ripper for the Mac that does one thing:</strong> secure, verified FLAC from one specific drive. Insert a disc and get an album folder with tags, a cover, a cue sheet and a log. There are no formats to choose and no ripping settings.</p>
     </div>
     <div class="download">
-      <span class="button" aria-disabled="true">Closed alpha</span>
+      <a class="button" href="downloads/Bin.zip" download>Download</a>
       <div class="meta term" id="release">macOS 27 · Apple silicon</div>
-      <p class="note">There's no download. If you're meant to have it, you already do, and it updates itself.</p>
+      <p class="note">Free and open source. It rips with one drive only, the Apple USB SuperDrive with firmware 2.03, and refuses any other.</p>
     </div>
   </div>
 
-  <div class="window"><img src="window.jpg" width="1840" height="1320" alt="Bin's window after a rip: twelve tracks, each read fully and marked Accurate with confidence 3, and the album's details beside them."></div>
+  <div class="window"><img src="window.jpg" width="1840" height="1320" alt="Bin 0.0.3's window after a rip: twelve tracks, each read fully and marked Accurate with confidence 3, and the album's details beside them."></div>
 
   <section>
     <h2><span class="label n">01</span><span class="label">What it does</span></h2>
     <div class="cards">
       <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>One output</h3><p>FLAC at maximum compression, one file per track, with a cue sheet and a rip log beside them.</p></div>
       <div class="card"><div class="cells"><i></i><i></i><i></i><i class="re"></i><i class="re"></i><i></i><i></i><i></i></div><h3>Secure rips</h3><p>Every sector is read with cdparanoia and re-read on error. Tracks that needed re-reads are shown as they happen.</p></div>
-      <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>Verified</h3><p>Each track is checked against AccurateRip. A track that doesn't match is marked Suspect and can be ripped again on its own.</p></div>
+      <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>Verified</h3><p>Each track is checked against AccurateRip and ends as Accurate, Consistent or Suspect. A disc AccurateRip doesn't know is read twice, and a suspect track can be ripped again on its own.</p></div>
       <div class="card"><div class="cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h3>One drive</h3><p>The drive's read offset and cache behaviour are measured once and built in. On any other drive, Bin refuses to rip.</p></div>
     </div>
   </section>
@@ -113,6 +125,7 @@
       <div class="card"><h3>Bit for bit</h3><p>A test disc ripped in Bin and in stock XLD on the same drive gave identical audio on all 12 tracks, by CRC and by decoded bytes.</p></div>
       <div class="card"><h3>Tagged from MusicBrainz</h3><p>Artist, album, edition, track titles, ISRCs and MusicBrainz IDs are written as Vorbis comments, and the cover is saved with the album.</p></div>
       <div class="card"><h3>A native app</h3><p>Swift and SwiftUI around the C and Objective-C core. One window, dark, with a menu for each action and a keyboard shortcut for most.</p></div>
+      <div class="card"><h3>Open source</h3><p>Bin's own code is under the GNU General Public License, version 2 or later. The source, the product document and every third-party license are <a href="https://github.com/floor1point2/Bin">on GitHub</a>.</p></div>
     </div>
   </section>
 
@@ -126,19 +139,21 @@
       <tr><th class="label">Metadata</th><td>MusicBrainz, Cover Art Archive</td></tr>
       <tr><th class="label">Updates</th><td>Signed, through Sparkle, checked once a day</td></tr>
       <tr><th class="label">Requires</th><td>macOS <span class="term">27</span> or later, Apple silicon</td></tr>
+      <tr><th class="label">License</th><td><span class="term">GPL 2</span> or later · <a href="https://github.com/floor1point2/Bin">source</a> · <a href="https://github.com/floor1point2/Bin/blob/main/THIRD_PARTY.md">third-party terms</a></td></tr>
     </table>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>Bin is a Floor 1.2 tool, made for one drive and one music library.</span>
+    <span>Bin is a Floor 1.2 tool, made for one drive and one music library. <a href="https://github.com/floor1point2/Bin">Source on GitHub</a>, GPL 2 or later, no warranty.</span>
     <span>Ripping core: <a href="https://tmkk.undo.jp/xld/index_e.html">XLD</a> by tmkk · <a href="https://xiph.org/paranoia/">cdparanoia</a> · <a href="https://xiph.org/flac/">FLAC</a> · <a href="http://www.accuraterip.com/">AccurateRip</a></span>
   </div>
 </footer>
 
 <script>
-  // Closed alpha: no download (as Whiterose's and Repertory's pages). The release line comes from the update feed.
+  // Download is live in the HTML (downloads/Bin.zip, the current release under a stable name: scripts/release.sh),
+  // so it works without JavaScript. The release line comes from the update feed.
   fetch("appcast.xml", { cache: "no-cache" })
     .then(r => r.ok ? r.text() : Promise.reject())
     .then(text => {

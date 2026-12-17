@@ -12,6 +12,8 @@ Insert a disc, and Bin produces a bit-exact FLAC rip with tags, cover art, a cue
 
 The name comes from BIN/CUE, the classic disc-image pair. Bin is the companion to Cue, a player, and one of a family of small Mac apps with Blit and Rune.
 
+**[bin.floor1point2.com](https://bin.floor1point2.com/)** has the download: a signed, notarized build that updates itself.
+
 ## Status
 
 Bin 0.0.3 (2026-12-16). It is a personal tool, published as it is. The app, the `bin` command-line tool and the engine are built, and its rips of the test discs are bit-identical to stock XLD's. The release acceptance tests in the PRD (ten discs against XLD, a damaged disc, a second drive, offline rips) are mostly not run yet, so XLD is still the reference.
@@ -31,7 +33,7 @@ Everything around the core is new, in Swift: the sequence that turns "a disc is 
 | `Bin/` | The app: SwiftUI views, the model, the theme |
 | `BinKit/` | The engine, a Swift package: `XLDCore` and `XLDFlacOutput` (vendored C and Objective-C), `BinRip`, `BinMetadata`, `BinNaming`, `BinFLAC`, the `bin` tool, and the tests |
 | `design/` | The approved mockups and prototypes |
-| `scripts/` | Build, check and release scripts |
+| `scripts/` | Build, check and release scripts, and the brand images' page |
 | `site/` | The app's web page and Sparkle update feed |
 
 ## Building

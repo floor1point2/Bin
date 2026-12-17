@@ -1,11 +1,11 @@
 # site/
 
-Bin's website, served at **bin.floor1point2.com**: one page about Bin, marked closed alpha with no download, the update feed installed copies check (`appcast.xml`), and the current release (`downloads/`). Static, no build step, nothing loaded from other servers. It follows Cue's page (`../Cue/site/`).
+Bin's website, served at **bin.floor1point2.com**: one page about Bin with its download, the update feed installed copies check (`appcast.xml`), and the current release (`downloads/`). Static, no build step, nothing loaded from other servers. It follows Cue's page (`../Cue/site/`).
 
-- **Unlisted.** Bin is a personal tool and the licensing of the reused code hasn't been reviewed for distribution (PRD › Non-goals, The ripping core): nothing links here, it isn't in floor1point2.com's `apps.json`, every response says `noindex` (`_headers` and a meta tag) and `robots.txt` turns crawlers away.
-- **Design:** Bin's palette and type (`Bin/Theme/Theme.swift`): the family's greys, banast.as yellow `#FCCD03` for what's live or proven, Silkscreen for labels and VT323 for numbers. `window.jpg` is the approved mockup `design/mockups/4-done-accurate.png`.
+- **Listed, with a download (2026-12-17).** Until then the site was unlisted and marked closed alpha, waiting on the licensing review (PRD › The ripping core). Now the Download button links to `downloads/Bin.zip` in the HTML itself, so it works without JavaScript; `robots.txt` lets crawlers in and names `sitemap.xml`; the page has a canonical address and a link preview. The page links to the source on GitHub, which a GPL program's download has to offer. `404.html` stays `noindex`. Not yet in floor1point2.com's `apps.json`.
+- **Design:** Bin's palette and type (`Bin/Theme/Theme.swift`): the family's greys, banast.as yellow `#FCCD03` for what's live or proven, Silkscreen for labels and VT323 for numbers. `window.jpg` is the app itself: a Debug build of 0.0.3 in its fixed "done, accurate" state (`Bin -BinState done-accurate -BinSnapshot window.png`, then to JPEG), which replaced the approved mockup on 2026-12-17.
 - **Copy:** literal and short. Every number comes from the PRD (the drive, the offset, the V2 comparison with stock XLD).
-- **No download (closed alpha, 2026-12-12):** as Whiterose's and Repertory's pages, the button is a greyed-out "Closed alpha" with a note that there's no download. The page reads `appcast.xml` only for the version and date. Copies already installed update through Sparkle.
+- **Brand images:** `brand/bin-card-1200x630.png` (the link preview, `og:image`) and `brand/bin-github-1280x640.png` (the repository's social preview, uploaded by hand in GitHub › Settings › General) are drawn by `scripts/brand/bin-brand.html` and rendered by `scripts/make-brand.sh`, as Blit's and Rune's are. To change one, edit the page, run the script and commit the PNGs.
 - **Fonts:** Silkscreen and VT323, SIL Open Font License, texts in `fonts/`.
 
 Preview locally:
@@ -20,4 +20,4 @@ Cloudflare, as the Worker `bin` serving this folder as static assets (`wrangler.
 
 ## Downloads and updates
 
-`PUBLISH=1 NOTES="…" scripts/release.sh` builds, notarizes and staples Bin, then puts the zip here as `downloads/Bin-<version>-<build>.zip`, the one Sparkle fetches (there's no stable `Bin.zip`: nothing links to a download), writes `appcast.xml`, deploys, and commits those. Each zip is signed with the family's EdDSA key (Blit's, as Cue's and Rune's are), from the release Mac's Keychain; the public half is `SUPublicEDKey` in `Support/Info.plist`. Only the current release is kept.
+`PUBLISH=1 NOTES="…" scripts/release.sh` builds, notarizes and staples Bin, then puts the zip here twice, `downloads/Bin-<version>-<build>.zip` (the one Sparkle fetches) and `downloads/Bin.zip` (the Download button; the same bytes, so one object in git), writes `appcast.xml`, deploys, and commits those. Each zip is signed with the family's EdDSA key (Blit's, as Cue's and Rune's are), from the release Mac's Keychain; the public half is `SUPublicEDKey` in `Support/Info.plist`. Only the current release is kept.

@@ -1,6 +1,5 @@
-# Cloudflare Pages headers. Unlisted: nothing here is for search engines.
+# Cloudflare Pages headers.
 /*
-  X-Robots-Tag: noindex, nofollow
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
@@ -9,3 +8,8 @@
 /appcast.xml
   Cache-Control: no-cache
   Content-Type: application/xml; charset=utf-8
+
+# The Download button's file: the current release under a stable name, so never from a cache.
+/downloads/Bin.zip
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex

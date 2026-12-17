@@ -44,5 +44,5 @@ Silkscreen and VT323, in `Bin/Resources/Fonts/` and `site/fonts/`, under the SIL
 
 Bin's source contains no data from these; a running copy asks them.
 
-- **[AccurateRip](http://www.accuraterip.com/)**, © Illustrate. Its [terms](http://www.accuraterip.com/3rdparty-access.htm) say access by third-party programs, open-source access routines included, "requires prior agreement", and commercial use needs a license. Bin reaches it through XLD's own code and sends XLD's User-Agent. No agreement has been asked for in Bin's name. That is one reason Bin's site offers no download.
+- **[AccurateRip](http://www.accuraterip.com/)**, © Illustrate. Its [terms](http://www.accuraterip.com/3rdparty-access.htm) say access by third-party programs, open-source access routines included, "requires prior agreement", and commercial use needs a license. Bin reaches it through XLD's own code and sends XLD's User-Agent. No agreement has been asked for in Bin's name, and the site has offered the app for download since 2026-12-17 (the user's call). **Not settled.**
 - **[MusicBrainz](https://musicbrainz.org)** and the **[Cover Art Archive](https://coverartarchive.org)**, for metadata and covers. The two fixtures in `BinKit/Tests/BinMetadataTests/Fixtures/` are MusicBrainz responses, whose core data is CC0.
