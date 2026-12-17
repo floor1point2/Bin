@@ -2,7 +2,7 @@
 // easily reach (wrong drive, consistent, suspect, several releases), against design/mockups. Driven by launch
 // arguments, as Cue's harnesses are:
 //   Bin.app/Contents/MacOS/Bin -BinState done-suspect [-BinSnapshot /path/to.png] [-BinAlbum "A long title"]
-//   [-BinCover /path/to/cover.jpg]
+//   [-BinCover /path/to/cover.jpg] [-BinClean YES]
 // States: no-drive, no-disc, disc-read, choose-release, ripping, done-accurate, done-consistent, done-suspect,
 // wrong-drive. With -BinState the drive and the disc are not watched: nothing touches the drive.
 
@@ -119,7 +119,10 @@ enum DebugStates {
             m.screen = .ripping
         case "done-accurate":
             fill()
-            for n in 1...12 { read(n, reReadsAt: n == 7 ? [0.2, 0.235] : []) }
+            // -BinClean YES: no re-reads in track 7 (for the README's and the site's picture, where two grey cells
+            // in a yellow row read as a fault at a glance).
+            let clean = UserDefaults.standard.bool(forKey: "BinClean")
+            for n in 1...12 { read(n, reReadsAt: n == 7 && !clean ? [0.2, 0.235] : []) }
             m.elapsed = 441
             report { _ in (Verdict(outcome: .accurate, reasons: []), accurate()) }
         case "done-consistent":
