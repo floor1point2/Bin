@@ -6,6 +6,7 @@ Bin's website, served at **bin.floor1point2.com**: one page about Bin with its d
 - **Design:** Bin's palette and type (`Bin/Theme/Theme.swift`): the family's greys, banast.as yellow `#FCCD03` for what's live or proven, Silkscreen for labels and VT323 for numbers. `window.jpg` is the app itself: a Debug build of 0.0.3 in its fixed "done, accurate" state (`Bin -BinState done-accurate -BinCover cover.jpg -BinClean YES -BinSnapshot window.png`, then to JPEG; the README shows the same file), which replaced the approved mockup on 2026-12-17.
 - **Copy:** literal and short. Every number comes from the PRD (the drive, the offset, the V2 comparison with stock XLD).
 - **Brand images:** `brand/bin-card-1200x630.png` (the link preview, `og:image`) and `brand/bin-github-1280x640.png` (the repository's social preview, uploaded by hand in GitHub › Settings › General) are drawn by `scripts/brand/bin-brand.html` and rendered by `scripts/make-brand.sh`, as Blit's and Rune's are. To change one, edit the page, run the script and commit the PNGs.
+- **Icon:** `icon.svg` and `favicon.svg` are written by `scripts/make-icon.swift … --site site`, with the app's icon. Run `scripts/make-brand.sh` after it: the share images draw `icon.svg`.
 - **Fonts:** Silkscreen and VT323, SIL Open Font License, texts in `fonts/`.
 
 Preview locally:
